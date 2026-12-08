@@ -40,8 +40,8 @@ export const Config = z.object({
     svnExclude: z.string().default(''),
     /** 本机 PRD 工作副本根（默认 F:\PRD_SVN）；仅用于守则提示语里的索引表路径，换机器时改这里 */
     prdRoot: z.string().default(''),
-    /** 本机代码库根（默认 F:\Code_SVN）；仅用于插件自带技能里的路径占位符替换 */
-    codeRoot: z.string().default('F:\\Code_SVN'),
+    /** 本机代码库根（默认空 = 未配置，源码相关能力停用）；仅用于插件自带技能里的路径占位符替换 */
+    codeRoot: z.string().default(''),
 });
 function resolveGlossaryPath(config) {
     const p = config.glossaryPath.trim();
@@ -1469,8 +1469,18 @@ function parseMulti(raw, alias, all) {
 function sha12(buf) {
     return createHash('sha256').update(buf).digest('hex').slice(0, 12);
 }
+/** 读本机路径配置（安装器写的 ~/.dsh/pm-assistant/config.json）；插件 config 优先 */
+function readLocalConfig() {
+    try {
+        const home = String(process.env.DSH_HOME || '').trim() || join(homedir(), '.dsh');
+        return JSON.parse(readFileSync(join(home, 'pm-assistant', 'config.json'), 'utf8'));
+    }
+    catch {
+        return {};
+    }
+}
 /** 插件自带技能 → $DSH_HOME/skills：首次同步；版本变化时只更新未被用户改过的文件 */
-function syncBundledSkills(config, prdRoot) {
+function syncBundledSkills(config, prdRoot, codeRoot) {
     try {
         // lib/index.js → 包根；自带技能在 <包根>/skills
         const pkgDir = dirname(fileURLToPath(import.meta.url));
@@ -1485,8 +1495,10 @@ function syncBundledSkills(config, prdRoot) {
             version = String(JSON.parse(readFileSync(join(pkgDir, '..', 'package.json'), 'utf8')).version || '0');
         }
         catch { /* 忽略 */ }
-        const codeRoot = String(config.codeRoot || 'F:\\Code_SVN').replace(/[\\/]+$/, '');
-        const render = (s) => s.split('{{PRD_ROOT}}').join(prdRoot).split('{{CODE_ROOT}}').join(codeRoot);
+        const codeRoot = String(config.codeRoot || '').replace(/[\\/]+$/, '');
+        const prdShown = prdRoot || '（未配置：PRD 未启用）';
+        const codeShown = codeRoot || '（未配置：源码未启用）';
+        const render = (s) => s.split('{{PRD_ROOT}}').join(prdShown).split('{{CODE_ROOT}}').join(codeShown);
         const markerPath = join(dstRoot, '.pm-assistant-skills.json');
         let marker = {};
         try {
@@ -1551,8 +1563,10 @@ function syncBundledSkills(config, prdRoot) {
     catch { /* 技能同步失败不影响插件主功能 */ }
 }
 export function apply(ctx, config) {
-    const prdRoot = String(config.prdRoot || 'F:\\PRD_SVN').replace(/[\\/]+$/, '');
-    syncBundledSkills(config, prdRoot);
+    const local = readLocalConfig();
+    const prdRoot = String(config.prdRoot || local.prdRoot || '').replace(/[\\/]+$/, '');
+    const codeRoot = String(config.codeRoot || local.codeRoot || '').replace(/[\\/]+$/, '');
+    syncBundledSkills(config, prdRoot, codeRoot);
     // ── 1. PM 工作流守则注入 system prompt（全局 section，每次请求自动生效）─────
     ctx.effect(() => ctx.systemPrompt.section({
         name: 'pm:workflow',
@@ -1589,7 +1603,7 @@ export function apply(ctx, config) {
             '**设计需求同样从第一性原理出发**（第一性原理管的是「要不要做、真问题是什么」，不只是页面形态）：先答「真问题 / 不做会怎样 / 哪些是硬事实哪些只是历史惯例 / 最小闭环 / 成立判据」，再谈方案与形态；**禁止把「用户说的做法」直接当需求**（详见 `requirement-clarify` 技能 §第一性原理）。**设计 / 画 demo 前必须先声明本次端类型（Web / App）并套 ToB 设计基线**（2026-11-23 集成）：正文字号 ≥16px（关键数字 ≥20px、行高 ≥1.5、对比度 ≥4.5:1）、触控区 ≥44px、状态**不只靠颜色**、**录入页字段 ≤7 且必填前置**、禁多层弹窗 / 隐藏式高级筛选 / 把高频操作收进「更多」；**App 必做离线暂存 ＋ 断网重试 ＋ 同步冲突提示**；跨端**不混范式**（App 不塞高密度表格、Web 不用底部 Tab）——完整规格见 `ui-design-first-principles` 技能「ToB 设计基线」「端类型分支」两节。',
             '**报表 / 列表先定信息架构（管理者视角 · 全局→细节）**：报表的读者是**管理者**，动作是「**先看全局有没有问题 → 有问题才查明细 → 没问题就不看明细**」→ 必须给**三段链路**：① **汇总区**（首屏先给结论：关键指标 / 分组合计；异常用阈值 / 标红 / ▲▼，3 秒能判断有没有问题）② **异常定位**（看得出是哪个维度 / 哪张单 / 哪个人出问题）③ **穿透明细**（点汇总行 / 指标下钻到明细，**明细不占首屏**）。判据：能一句话答「**管理者的一天怎么用它**」（指导工作 / 提效 / 降错）、**默认不铺明细**、无穿透必要须**写明理由**、**汇总口径**（指标定义 / 时间口径 / 去重口径）明确。⚠️ 既有「报表五项」（排序 / 空状态 / 列配置 / 行号合计 / 分页）是**承载细节**，**不能替代信息架构**（详见 `ui-design-first-principles` 技能 §报表与列表的信息架构）。',
             '**报表导出（BS 默认必备 · 规范级）**：BS 端**所有报表默认必须带导出**（新建/改造时是必备项，不是可选项）；**APP 端报表默认不做**（要了再立项）。① **入口位置**：**列表页 = 查询条件区**（与「⚙ 列设置 / 搜索 / 重置」同排，**不移动**）；**明细页面（明细抽屉）= 抽屉右下角**；**一个按钮导当前选项卡/页签**（各页签各导各的），**无数据置灰**（悬停「无可导出数据」）、过程 **loading**；② **导出列 = 所见即所得**——界面**当前可见列**（含列配置与隐藏的影响、含列顺序），**不支持**选列导出与自定义模板；③ **内容 = 当前页签全部行（不受分页限制）＋ 合计行**，**所有数值列都合计**（数量/金额/重量/百分比，与页面汇总区口径一致，合计行在末行）；④ **敏感列与界面同口径脱敏**（界面对该角色隐藏/脱敏的列，导出同样隐藏/脱敏——**不得借导出绕过脱敏**）；⑤ **文件名 = `报表名称-选项卡名称-单据编号-年月日时分秒.xlsx`，缺哪段就不含那段**（无选项卡不含选项卡段、无单据编号不含编号段；格式必须 xlsx）；⑥ **沿用报表查看权限（能看即可导）、不新增导出权限项、本期不做导出留痕**；⑦ **不设条数上限**（全量导出；异步/流式/进度提示等实现方式归 §七 末「由开发自行确定的事项」）。',
-        ].join('\n').replace(/F:\\PRD_SVN/g, prdRoot),
+        ].join('\n').replace(/F:\\PRD_SVN/g, prdRoot || '（未配置：PRD 未启用）') + (prdRoot ? '' : '\n\n**本机未配置 PRD 根：跳过 PRD 读取，不猜路径；需要时让用户配置 prdRoot（安装器或 ~/.dsh/pm-assistant/config.json）。**') + (codeRoot ? '' : '\n\n**本机未配置源码根：不做源码核实，标「未核实」。**'),
     }), '@dsh-external/pm-assistant: workflow section');
     // ── 2a. pm_recall：开工前召回（多说法 × 多后端 → 四段）──────────────────────
     //  不是"多给一个工具"，而是把「多种说法 × 术语表 × cardian」压成**一次调用**：

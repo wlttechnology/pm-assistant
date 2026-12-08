@@ -1,8 +1,8 @@
 {
   "name": "@dsh-external/pm-assistant",
-  "version": "1.36.0",
-  "description": "PM 工作流助手：召回 → 澄清 → 文档清单 → PRD → 六维评审 → 定稿 → SVN 提交；含 14 个 PM 技能（首次启动同步到 ~/.dsh/skills）",
-  "private": false,
+  "version": "1.36.1",
+  "description": "PM 工作流助手：开工前召回 → 需求澄清 → **先定文档清单（文档边界=交付边界：端/子需求/功能块，一份=一个交付单元，配同编号原型）** → PRD 输出（版本号每次先确认：判据=是否已上线；**先瘦身后判阈值：≤1.5 万词（≈3 万字符）默认不切**；**正文准入四条**——正文不写历史/推演/过程元信息「已确认·第 N 轮·已更正·曾写反」/历史动作「已移除·已作废」/实现落位口径「不锁死列名」，同一澄清只写一处）→ 三段式自检（含第 21 条元信息判据）→ 术语落库 → 定稿沉淀 → 开发确认项处理 → 基线后变更（**变更流水真源 = 需求文件夹内的变更清单**）→ 可确认项前置确认 ＋ 报表信息架构 ＋ **报表导出规范**（BS 默认必备）＋ **demo 画面纯净度** ＋ **权限/菜单配套表同步**（WMS）＋ **叫法统一** ＋ **提示语完备** ＋ **可确认项=产品内部件（不进交付面/不给开发/不写进 §四/不搬进版本目录；**搬进版本目录的只允许 PRD·demo·变更清单**） ＋ **WMS 文档信息「适用产品系列」**（商贸版/生产版/平台版，默认三版都适用，定稿前必问需求方）＋ **PRD 分片 v2**（兜底：>1.5 万词才按「模块 × 平台」切；**与真源 PRD 同目录平铺、不建 split/ 子目录**，片名 = `<PRD 文件名>-<片名>`；输出同时给 **≈词数**；5 项守恒）；落盘**正式面 = PRD_SVN（需求号命名，已有文件不迁移）**＋**需求文件夹归档**（交付物 ≥ 2 个文件即建与 PRD 同名的文件夹，PRD / 原型 / 分片 / 变更清单全部进夹、夹内平铺；`_评审/` 在夹外与需求文件夹平级；原型命名 `<需求号>.<主题>-<端/块>原型-v<版本>.html`；存量不迁移）；**SVN 提交**（`pm_svn_commit`：说「提交SVN」→ 预演列清单 → **必须由助手写 1–N 条「本次变更」，且必须含 § 章节引用与「同步」说明** → 确认后 add + commit；范围=当前需求文件夹白名单 + 已改索引表；**提交消息 = 本次变更（助手必填）+ 涉及文件**，自动 diff 摘要只作预演参考；冲突/锁定/认证失败即停；svn 走 PATH/系统环境变量探测、可配 `svnExe`，不写死盘符）；随包含 CHANGELOG.md（更新日志）",
+  "private": true,
   "type": "module",
   "main": "./lib/index.js",
   "types": "./lib/types/index.d.ts",
@@ -10,7 +10,9 @@
     "lib",
     "skills",
     "cordis.patch.yml",
-    "README.md"
+    "scripts",
+    "tsconfig.json",
+    "CHANGELOG.md"
   ],
   "exports": {
     ".": {
@@ -24,6 +26,24 @@
     }
   },
   "license": "BSD-3-Clause",
+  "devDependencies": {
+    "@types/node": "^24.13.3",
+    "typescript": "^5.9.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dshCompat": {
+    "note": "lib/ 由 src/ 编译生成（node scripts/build.mjs，TS 5.9.2）；禁止手改 lib/，交付前跑 npm run check。编译用依赖 = 本包 node_modules 内置版本（无 DSH_CHECKOUT 时的回退链）",
+    "tsc": "5.9.2",
+    "@deepseek-ai/dsh-tools": "0.1.0-rc.6",
+    "@deepseek-ai/dsh-llm": "0.1.0-rc.6",
+    "@deepseek-ai/dsh-system-prompt": "0.1.0-rc.6",
+    "@deepseek-ai/cordis": "4.0.1",
+    "@deepseek-ai/schemastery": "3.18.1"
+  },
   "peerDependencies": {
     "@deepseek-ai/dsh-llm": ">=0.0.1-rc <2",
     "@deepseek-ai/dsh-tools": ">=0.0.1-rc <2",

@@ -22,7 +22,7 @@ export declare const Config: z<Schemastery.ObjectS<{
     svnExclude: z<string, string>;
     /** 本机 PRD 工作副本根（默认 F:\PRD_SVN）；仅用于守则提示语里的索引表路径，换机器时改这里 */
     prdRoot: z<string, string>;
-    /** 本机代码库根（默认 F:\Code_SVN）；仅用于插件自带技能里的路径占位符替换 */
+    /** 本机代码库根（默认空 = 未配置，源码相关能力停用）；仅用于插件自带技能里的路径占位符替换 */
     codeRoot: z<string, string>;
 }>, Schemastery.ObjectT<{
     /** 术语表文件路径；留空则用 ~/.dsh/pm-assistant/glossary.md */
@@ -35,7 +35,7 @@ export declare const Config: z<Schemastery.ObjectS<{
     svnExclude: z<string, string>;
     /** 本机 PRD 工作副本根（默认 F:\PRD_SVN）；仅用于守则提示语里的索引表路径，换机器时改这里 */
     prdRoot: z<string, string>;
-    /** 本机代码库根（默认 F:\Code_SVN）；仅用于插件自带技能里的路径占位符替换 */
+    /** 本机代码库根（默认空 = 未配置，源码相关能力停用）；仅用于插件自带技能里的路径占位符替换 */
     codeRoot: z<string, string>;
 }>>;
 export declare function apply(ctx: Context, config: Config): void;
