@@ -1,0 +1,45 @@
+{
+  "format": 1,
+  "title": {
+    "en": "PM Workflow",
+    "zh": "PM 工作流"
+  },
+  "description": {
+    "en": "PM workflow plugin for DSH",
+    "zh": "DSH 产品经理工作流插件"
+  },
+  "plugins": [
+    {
+      "name": "@dsh-external/pm-assistant",
+      "title": {
+        "en": "PM Workflow Assistant",
+        "zh": "PM 工作流助手"
+      },
+      "description": {
+        "en": "PM workflow + 14 skills for DSH",
+        "zh": "PM 工作流 + 14 个技能（随插件同步）"
+      },
+      "icon": "icons/pm.svg",
+      "author": "PM Workflow",
+      "homepage": "https://github.com/REPLACE/pm-workflow-plugin",
+      "repository": {
+        "url": "https://github.com/REPLACE/pm-workflow-plugin"
+      },
+      "versions": [
+        {
+          "version": "1.36.0",
+          "publishTimestamp": 1796722096,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/REPLACE/pm-workflow-plugin",
+            "commit": "0123456789abcdef0123456789abcdef01234567",
+            "path": "plugin/pm-assistant"
+          },
+          "engines": {
+            "dsh": ">=0.2.0-rc.2"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+# @dsh-external/pm-assistant bundle 层：插入插件行。
+# patch 是 YAML 数组，顶层 `- insert:` 包裹新增的插件行；`name` 引用包名，
+# Loader 从 profile 解析（profile package.json 的 dependencies 用 link: 指向本包）。
+# config 默认值写在此（profile 侧 patch 可覆盖）。
+# glossaryPath 留空 = 用默认 ~/.dsh/pm-assistant/glossary.md（跨会话跨项目共用）。
+- insert:
+    - id: pm-assistant
+      name: '@dsh-external/pm-assistant'
+      config:
+        glossaryPath: ''
