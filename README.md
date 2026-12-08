@@ -1,66 +1,161 @@
-# PM 工作流插件 · Git 分发仓库骨架
+# PM 工作流助手（pm-assistant）
 
-> 目标是：**你 push 到 GitHub，同事在 DSH「插件 → 发现」里加一个索引 URL，就能安装/更新**，不用再复制粘贴套件。
+> 给 **DeepSeek Harness（DSH）** 用的产品经理工作流插件：从需求召回到 PRD 定稿、六维评审、SVN 提交，一条链跑完。
+> 内置 **11 个工具 + 14 个技能**，把「需求沟通 → PRD → 评审 → 定稿 → 提交」的团队约定固化成可执行流程。
 
-这个目录就是仓库骨架。把它推到 GitHub（公开仓库），开 GitHub Pages（GitHub Actions 方式），索引地址就是：
+---
+
+## 它解决什么问题
+
+产品经理写需求时常见的四类问题：
+
+1. **想不起历史**：以前定过的口径、被否的方案、术语，散在 PRD/聊天/脑子里；
+2. **PRD 写偏**：把推演、历史、实现细节写进正文，开发照着做会跑偏；
+3. **评审靠人**：章节全不全、口径前后矛盾、开发/测试会不会反问，没人系统查；
+4. **提交乱**：SVN 日志只写「修改提交」，过几个月不知道改了啥、没法回退。
+
+这个插件把上述动作变成固定流程 + 固定检查项，并用 14 个技能补齐「怎么写、怎么评、怎么拆、怎么逆向」的方法。
+
+---
+
+## 工作流（一句话版）
 
 ```text
-https://<你的GitHub用户名>.github.io/<仓库名>/index.json
+开工召回（历史结论/被否方案/硬约束/术语）
+  → 需求澄清（选项化提问 + 第一性原理）
+  → 先定文档清单（端 / 子需求 / 功能块）
+  → 写 PRD（文档信息 + 十一章，正文只放结论）
+  → 六维评审（含开发视角 / 测试视角 + 冲突漏改 + 反问清单）
+  → 定稿（固定动作序列 + 评审记录 + 记忆沉淀）
+  → 需求文件夹 / 分片（按需）
+  → 提交 SVN（预演 → 确认 → 提交，日志带变更摘要）
 ```
 
-## 目录
+| 阶段 | 你做什么 | 插件做什么 |
+|---|---|---|
+| 开工 | 说「有个需求：…」 | 召回历史结论 / 被否方案 / 硬约束 / 术语 |
+| 澄清 | 回答选项题 | 第一性原理定性 + 概念/数据来源/范围/验收四维追问 |
+| 写 PRD | 说「写 PRD」 | 按固定结构起草；正文准入检查；版本/交付进度确认 |
+| 评审 | 说「评审 PRD」 | 六维评审 + 冲突漏改 + 开发 12 问 / 测试 8 问 |
+| 定稿 | 说「定稿」 | 跑评审与自检 → 写评审记录 → 改状态 → 沉淀记忆 |
+| 提交 | 说「提交SVN」 | 预演清单 → 你回「确认」→ add + commit；日志带 1–N 条变更摘要 |
+| 设计 | 说「画个 demo」 | 先查先例；生成单文件 HTML + 截图自检 |
+| 逆向 | 说「结合代码整理需求」 | 读源码 → 需求-代码映射 → 逆向 PRD |
+
+---
+
+## 能做什么（按场景）
+
+- **开工召回**：一次并发查历史记忆、术语表、知识库，输出「历史结论 / 被否方案 / 硬约束 / 术语」四段。
+- **需求澄清**：选项化提问（一屏一题），防伪需求、防范围膨胀。
+- **PRD 写作**：固定「文档信息 + 十一章」；正文只写当前有效结论（不写历史、推演、实现细节）；可确认项前置确认。
+- **六维评审**：章节 / 逻辑 / 术语 / 可读性 + 开发视角 + 测试视角；强制出「冲突漏改核对」与「反问清单」。
+- **定稿闸门**：评审通过 + 11 项自检 + 前置条件核对，才允许把状态改「定稿」。
+- **需求文件夹 / 分片**：交付物 ≥ 2 个自动归档；超大 PRD 按「模块 × 平台」切片，带索引与守恒校验。
+- **SVN 提交**：只提交当前需求文件夹白名单；预演先行、确认后提交；提交消息必须写清「本次改了什么」。
+- **知识源分级**：简单需求（改字体/加已可见列）不读知识库；需求沟通才读 PRD 原文 + 系统知识库（MCP）+ 源码，按 L0–L3 控制成本。
+- **设计 / demo**：先查先例再设计；demo 画面只放功能本体。
+- **专项检查**：权限/菜单配套表、术语叫法统一、提示语五项完备、报表信息架构与导出规范。
+
+---
+
+## 安装（同事用）
+
+### 方式 A：DSH 插件索引（推荐，能一键更新）
+
+1. 打开 **DSH → 插件**
+2. 「实验性插件」→ 打开 **自定义插件索引**
+3. 切到 **发现** → **添加索引源**，填：
 
 ```text
-market-repo/
-├── plugin/pm-assistant/          # DSH 插件包（lib + skills + patch + package.json）
-├── market/
-│   ├── index.json                # 插件索引（由 tools/make-market-index.mjs 生成/更新）
-│   └── icons/pm.svg              # 图标
-├── tools/make-market-index.mjs   # 生成索引：读版本 + commit + 仓库 URL
-├── .github/workflows/publish-market.yml  # push 时自动生成索引并发布 Pages
-└── README.md
+https://wlttechnology.github.io/pm-market-repo/index.json
 ```
 
-## 第一次发布（你来做，约 5 分钟）
+4. 找到「**PM 工作流助手**」→ **安装**
+5. **完全退出并重启 DSH**
 
-1. 在 GitHub 建一个**公开**仓库，例如 `pm-workflow-plugin`。
-2. 把本目录内容推到仓库 `main` 分支（`plugin/`、`market/`、`tools/`、`.github/`、`README.md` 一起）。
-3. 仓库 **Settings → Pages → Build and deployment → Source = GitHub Actions**。
-4. push 后 Action 会自动：
-   - 读取 `plugin/pm-assistant/package.json` 的版本；
-   - 用 `GITHUB_SHA` 生成 `market/index.json`（`source.type=git`、`commit`、`path: plugin/pm-assistant`）；
-   - 把 `market/` 发布到 Pages。
-5. 索引 URL：`https://<用户名>.github.io/<仓库名>/index.json`。
+以后有新版本，在「发现」页会显示 **有新版本**，点安装即可。
 
-## 同事安装（一次）
+### 方式 B：离线套件（内网/无 GitHub 时）
 
-1. DSH → **插件** → **实验性插件** → 打开 **自定义插件索引**；
-2. **发现** → **添加索引源** → 填上面的索引 URL；
-3. 找到「PM 工作流助手」→ **安装** → 重启 DSH。
+下载套件 zip → 解压 → 运行 `install.cmd`（Windows）或 `./install.sh`（macOS/Linux）→ 重启 DSH。
 
-## 你以后更新（不用再发包）
+### 环境要求
 
-1. 改插件代码 / 技能；
-2. 改 `plugin/pm-assistant/package.json` 的 `version`（如 `1.36.1`）；
-3. push 到 `main`。
+- **DSH ≥ 0.2.0-rc.2**（当前 0.2.x 均可）
+- **无需 npm / 联网**：插件没有运行时 npm 依赖，peer 依赖由 DSH 提供
+- **可选**：Obsidian（看 PRD 原文）、SVN（`提交SVN`）、Chrome/Edge（demo 截图）、MCP 知识库（系统现状核实）
+  - 没装 Obsidian / 知识中心 / MCP 也能正常用，只会相应降级（见 FAQ）
 
-Action 会重新生成索引；同事的「发现」页会显示 **有新版本**，点安装即可更新。
-**插件自带的技能**会随插件版本同步到 `~/.dsh/skills`（只更新未被同事改过的文件，已改的保留）。
+---
 
-## 本地生成/校验索引（不依赖 Action）
+## 怎么用（触发词）
 
-```bash
-node tools/make-market-index.mjs \
-  --url https://github.com/<用户>/<仓库> \
-  --commit <40位commit> \
-  --path plugin/pm-assistant \
-  --out market/index.json
+| 你说 | 它做 |
+|---|---|
+| 「有个需求：……」 | 开工召回 + 澄清追问 |
+| 「写 PRD」/「写需求文档」 | 按十一章结构起草 |
+| 「评审 PRD」 | 六维评审 + 冲突漏改 + 反问清单 |
+| 「定稿」 | 评审 → 自检 → 写评审记录 → 改状态 |
+| 「提交SVN」 | 先预演清单；你回「确认」才提交 |
+| 「画个 demo」 | 查先例 + 生成 HTML + 截图自检 |
+| 「结合代码整理需求」 | 读源码 → 逆向 PRD |
+
+**14 个技能**（按需自动/手动加载）：
+`prd-writing`、`prd-quality-review`、`prd-final-gate`、`prd-splitting`、`prd-reverse`、`requirement-clarify`、`requirement-cross-check`、`user-story`、`feature-prioritization`、`product-iteration`、`competitor-analysis`、`mini-system-design`、`code-aware-requirements`、`ui-design-first-principles`
+
+---
+
+## 配置（可选）
+
+在 DSH 的插件配置里改，不改也能用：
+
+| 配置 | 默认 | 说明 |
+|---|---|---|
+| `prdRoot` | `F:\PRD_SVN` | 本机 PRD 工作副本根（守则里的索引表路径随它变） |
+| `codeRoot` | `F:\Code_SVN` | 本机代码库根（技能里的路径占位符替换） |
+| `svnExe` | 自动探测 | `svn` 命令行路径；留空走 PATH → TortoiseSVN / SlikSvn |
+| `svnIndexGlob` | `PRD文档索引` | 只把「已修改 + 文件名含它」的索引表一并提交 |
+| `svnExclude` | 空 | 额外排除的内部件（逗号分隔） |
+| `glossaryPath` | `~/.dsh/pm-assistant/glossary.md` | 术语表位置 |
+
+---
+
+## 目录结构
+
+```text
+plugin/pm-assistant/   # DSH 插件包（lib 编译产物 + skills + cordis.patch.yml）
+market/                # 插件索引（index.json + 图标），由 Action 生成部署
+tools/                 # make-market-index.mjs（生成索引）
+.github/workflows/     # push 后自动生成索引并发布 GitHub Pages
+PUBLISHING.md          # 维护者发版说明
 ```
 
-## 注意
+---
 
-- 索引文件必须是 **公网 https**、返回 2xx、不重定向；
-- 插件仓库**不要放密钥**；公开仓库最省事；
-- **公开仓库不含内部 `CHANGELOG.md`**（内含内部需求号/客户名/本机路径，已从公开包移除；套件内仍保留）；
-- `engines.dsh` 写 `>=0.2.0-rc.2`（当前 DSH 0.2.x 均可）；
-- 私有仓库需要目标机 git 凭据，且索引本身仍要公网可访问——不推荐。
+## 常见问题
+
+**Q：没装 Obsidian / 知识中心（cardian）/ MCP，会不能用吗？**
+不会。Obsidian 只是 PRD 阅读器；cardian 只是索引/记忆（`pm_recall` 自动召回）；MCP 只用于「系统现状核实」。缺了对应能力会降级，工具与技能照常工作。
+
+**Q：技能没出现？**
+插件首次启动会把自带技能同步到 `~/.dsh/skills`。确认该目录可写，然后完全退出并重启 DSH。
+
+**Q：`提交SVN` 报错？**
+需要本机有 `svn` 命令行（或配置 `svnExe`），且当前文档在 SVN 工作副本内。冲突/锁定/认证失败会立即停止，不会强行提交。
+
+**Q：会覆盖我改过的技能吗？**
+不会。升级时只覆盖「上次同步后没被改过」的文件；你改过的会保留。
+
+**Q：数据安全？**
+插件不联网、不读取与需求无关的文件、不保存密码；SVN 凭据走系统缓存。插件索引仓库不含内部 CHANGELOG / 客户名。
+
+---
+
+## 维护者
+
+发版、索引生成、GitHub Pages 配置、更新流程：见 **[PUBLISHING.md](PUBLISHING.md)**。
+
+## License
+
+BSD-3-Clause
