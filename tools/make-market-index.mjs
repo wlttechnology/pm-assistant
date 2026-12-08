@@ -22,7 +22,7 @@ const pkgPath = arg('pkg', join(ROOT, 'plugin', 'pm-assistant', 'package.json'))
 const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
 const commit = (arg('commit', '') || execSync('git rev-parse HEAD', { cwd: ROOT }).toString().trim()).toLowerCase();
 if (!/^[0-9a-f]{40}$/.test(commit)) throw new Error('commit 必须是 40 位十六进制 SHA：' + commit);
-const url = arg('url', 'https://github.com/REPLACE/pm-workflow-plugin').replace(/\.git$/, '');
+const url = arg('url', 'https://github.com/wlttechnology/pm-assistant').replace(/\.git$/, '');
 const pluginPath = arg('path', 'plugin/pm-assistant');
 const out = arg('out', join(ROOT, 'market', 'index.json'));
 const version = arg('version', pkg.version);

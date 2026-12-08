@@ -21,9 +21,9 @@
       },
       "icon": "icons/pm.svg",
       "author": "PM Workflow",
-      "homepage": "https://github.com/REPLACE/pm-workflow-plugin",
+      "homepage": "https://github.com/wlttechnology/pm-assistant",
       "repository": {
-        "url": "https://github.com/REPLACE/pm-workflow-plugin"
+        "url": "https://github.com/wlttechnology/pm-assistant"
       },
       "versions": [
         {
@@ -31,7 +31,7 @@
           "publishTimestamp": 1796722096,
           "source": {
             "type": "git",
-            "url": "https://github.com/REPLACE/pm-workflow-plugin",
+            "url": "https://github.com/wlttechnology/pm-assistant",
             "commit": "0123456789abcdef0123456789abcdef01234567",
             "path": "plugin/pm-assistant"
           },

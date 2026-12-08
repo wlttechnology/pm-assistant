@@ -27,16 +27,16 @@ push 后 GitHub Actions 会：
 
 ## 首次发布（已完成）
 
-1. 建公开仓库 `wlttechnology/pm-market-repo`；
+1. 建公开仓库 `wlttechnology/pm-assistant`；
 2. 推送本目录内容（含 `.github/`）；
 3. Settings → Pages → Source = **GitHub Actions**；
-4. 索引 URL：`https://wlttechnology.github.io/pm-market-repo/index.json`。
+4. 索引 URL：`https://wlttechnology.github.io/pm-assistant/index.json`。
 
 ## 本地生成索引（不依赖 Action）
 
 ```bash
 node tools/make-market-index.mjs \
-  --url https://github.com/wlttechnology/pm-market-repo \
+  --url https://github.com/wlttechnology/pm-assistant \
   --commit <40位commit> \
   --path plugin/pm-assistant \
   --out market/index.json

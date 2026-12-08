@@ -68,7 +68,7 @@
 3. 切到 **发现** → **添加索引源**，填：
 
 ```text
-https://wlttechnology.github.io/pm-market-repo/index.json
+https://wlttechnology.github.io/pm-assistant/index.json
 ```
 
 4. 找到「**PM 工作流助手**」→ **安装**
