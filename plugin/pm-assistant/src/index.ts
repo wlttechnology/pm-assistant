@@ -391,6 +391,8 @@ interface SvnPlan {
     error: string;
     fallbackGui: boolean;
     needSummary: boolean;
+    /** 首次提交：所有改动都是未提交过 SVN 的新增文件（? / A），无需 summary */
+    firstCommit: boolean;
     autoDetails: string[];
     summaryIssues: string[];
     svnExe: string;
@@ -410,7 +412,7 @@ interface SvnPlan {
 }
 
 function planSvn(config: Config, args: any): SvnPlan {
-    const empty = (error: string, fallbackGui = false): SvnPlan => ({ ok: false, error, fallbackGui, needSummary: false, autoDetails: [], summaryIssues: [], svnExe: '', wcRoot: '', reqDir: '', url: '', rev: '', add: [], commit: [], commitItem: {}, index: [], excluded: [], conflicts: [], message: '', action: '', includeIndex: true });
+    const empty = (error: string, fallbackGui = false): SvnPlan => ({ ok: false, error, fallbackGui, needSummary: false, firstCommit: false, autoDetails: [], summaryIssues: [], svnExe: '', wcRoot: '', reqDir: '', url: '', rev: '', add: [], commit: [], commitItem: {}, index: [], excluded: [], conflicts: [], message: '', action: '', includeIndex: true });
     const raw = String(args.path || '').trim();
     if (!raw) return empty('缺 path：请给 PRD 文件或需求文件夹的路径');
     const target = resolve(raw);
@@ -514,6 +516,11 @@ function planSvn(config: Config, args: any): SvnPlan {
     }
 
     const leaf = (reqDir.split(/[\\/]/).pop() || '需求');
+    // 首次提交判定：只有新增（未版本化 ? / 已 add 未提交 A），没有任何已版本化文件的修改/删除/替换；索引表改动视为再次提交
+    const existingChange = commit.some((f) => (commitItem[f] || 'modified') !== 'added') || index.length > 0;
+    const newFiles = add.length > 0 || commit.some((f) => commitItem[f] === 'added');
+    const hasChanges = add.length > 0 || commit.length > 0 || index.length > 0;
+    const firstCommit = !existingChange && newFiles;
     const reqNo = (leaf.match(/^(\d{3,})\./) || [])[1] || '';
     const topic = (leaf.replace(/^\d{3,}\./, '').replace(/需求文档$/, '').trim()) || leaf;
     const prefix = `${reqNo ? reqNo + '.' : ''}${topic}`;
@@ -533,19 +540,20 @@ function planSvn(config: Config, args: any): SvnPlan {
         }
         for (const f of index) fileLines.push(`索引表：${baseOf(f)}`);
         const counts = `新增 ${add.length} / 修改 ${commit.filter((x) => (commitItem[x] || 'modified') === 'modified').length} / 删除 ${commit.filter((x) => commitItem[x] === 'deleted').length} / 索引表 ${index.length}`;
-        const lines: string[] = [`${prefix}：${action}提交`];
+        const firstTitle = firstCommit && !String(args.action || '').trim();
+        const lines: string[] = [firstTitle ? `${prefix}：首次提交` : `${prefix}：${action}提交`];
         if (summary) { lines.push('', '本次变更：', summary); }
-        else { lines.push('', '本次变更：（未填写——提交前需由助手补 `summary`）'); }
+        else if (!firstCommit) { lines.push('', '本次变更：（未填写——提交前需由助手补 `summary`）'); }
         lines.push('', `涉及文件：${counts}`);
         for (const l of fileLines.slice(0, 8)) lines.push(`- ${l}`);
         if (fileLines.length > 8) lines.push(`- …其余 ${fileLines.length - 8} 项`);
         message = lines.join('\n');
-        if (!summary) autoDetails = summarizeCommitFiles(svnExe, wcRoot, [...new Set([...commit, ...add])], commitItem, new Set(add));
+        if (!summary && !firstCommit) autoDetails = summarizeCommitFiles(svnExe, wcRoot, [...new Set([...commit, ...add])], commitItem, new Set(add));
     }
-    const needSummary = !String(args.message || '').trim() && !summary;
-    const summaryIssues = lintSummary(summary || String(args.message || '').trim());
+    const needSummary = hasChanges && !firstCommit && !String(args.message || '').trim() && !summary;
+    const summaryIssues = (!firstCommit && hasChanges) ? lintSummary(summary || String(args.message || '').trim()) : [];
 
-    return { ok: true, error: '', fallbackGui: false, needSummary, autoDetails, summaryIssues, svnExe, wcRoot, reqDir, url, rev, add, commit, commitItem, index, excluded, conflicts, message, action, includeIndex };
+    return { ok: true, error: '', fallbackGui: false, needSummary, firstCommit, autoDetails, summaryIssues, svnExe, wcRoot, reqDir, url, rev, add, commit, commitItem, index, excluded, conflicts, message, action, includeIndex };
 }
 
 function renderSvnPlan(p: SvnPlan): string {
@@ -558,6 +566,11 @@ function renderSvnPlan(p: SvnPlan): string {
     if (p.svnExe) lines.push(`- svn：\`${p.svnExe}\``);
     if (p.url) lines.push(`- URL：\`${p.url}\`${p.rev ? `（当前 r${p.rev}）` : ''}`);
     lines.push(`- 需求目录：\`${rel(p.reqDir) || '.'}\``);
+    if (p.add.length || p.commit.length || p.index.length) {
+        lines.push(p.firstCommit
+            ? '- 提交性质：**首次提交**（只有未提交过 SVN 的新增文件；不需要 `summary`，将自动生成简短提交消息并直接提交）'
+            : '- 提交性质：**再次提交**（含已版本化文件的修改/删除/替换；必须提供 `summary`，且含 § 章节引用与「同步」说明）');
+    }
     lines.push('- 提交消息：');
     lines.push('```');
     lines.push(p.message);
@@ -1403,7 +1416,7 @@ export function apply(ctx: Context, config: Config): void {
             '7. **开发确认项处理**（开发动工前 / 动工中提出「文档两处说法不一致」「某口径没写实」时走这五步）——**不许凭转述或章节号判断**：① **回原文核对**：用 grep 把开发引用的说法在**真实文件里**定位到行号，逐条判定矛盾是否真实存在（**以命中行号为准**，开发转述的章节号常与实际不符）；② **逐条给裁定**：每条给「**结论 ＋ 理由 ＋ 对实现的影响**」——能自己定的当场定（例：「立即生效」与「下次进入生效」不矛盾，拆成**存储层（保存即写入本机）/ 取值层**两个维度即可，进而判定**不需要**做页面中途刷新）；**涉及厂家能力 / 需求方取舍 / 兜底方案的不许替需求方拍**，列 A/B/C 选项请人选定；③ **落笔全部相关文档**：裁定要**本体 ＋ 所有姊妹文档同步**（同一口径各写一份必然分叉）；批量替换用**行首或短锚点**并**先数命中行数再替换**（如 `^| 单位克重 |` 会同时命中术语表与边界值行，先 count 再 replace，改完抽查是否误伤）；④ **输出可直接转发开发的回复**：逐条「**结论 → 实现要点 → 文档落点章节**」；⑤ **归档留痕**：写入**主题目录内的归档件** `_归档-<主题>\TASK<号>-<主题>-回复.md`（PRD_SVN 需求）或 `<工作区>\_归档-<模块>\TASK<号>-<主题>-回复.md`（工作区项目）（**内部件、不进交付面**），含**裁定与落点对照表 ＋ 需求方确认项 ＋ 变更记录**。',
             '   **每轮改动必须报数**：命中 N 处 / 未命中清单 / 各文件行数 / 状态（草稿·定稿）与编码（LF、无 BOM）／临时文件残留 0；**未命中非空 = 锚点已变，必须重新定位后再改**，不许当作"改完了"。',
             '8. **基线后变更（既有 PRD 的信息变更）**：PRD **首次交付开发 = 首次基线**——基线**之前**每轮调整**不记流水**（§十 写「无」）；基线**之后**任何信息变更，三件必须同时做：① **改原 PRD 本体**（就地更新，正文只写当前有效结论）② **文档信息**：修订日期更新 ＋「说明」列写**本次变更摘要**，多平台**姊妹文档逐份同步**；**版本号按「是否已上线」判**——**上线前（含研发中、含定稿）沿用同一版本号**，**已上线后**的既有功能变更才递增（修口径 → 末位 +1；加范围 → 次位 +1）；**每次改写前先问需求提交人「本次版本号是否增加」**，不擅自决定；③ **§十 只留一行指针**（**真源 = 需求文件夹内的变更清单**）：**PRD_SVN 的需求** → `| <版本> | <修订日期> | 变更清单：<需求文件夹>\\<PRD 文件名去扩展名>-变更点清单.md §<相关章节> |`（与 PRD 同夹，开发进需求文件夹即可读）；**工作区项目** → `| <版本> | <修订日期> | 变更清单：<需求文件夹>\\PRD-<功能名>-v<版本>-变更清单.md §<相关章节> |`。**流水写进变更清单文档，不在 PRD 里**；**存量不迁移**：已落在 `WMS8.7\\docs\\changes\\` 的（如 12248）与已在用的主题目录置顶件 `0.<主题>-变更点清单.md`，指针仍指原处，**PRD 内不再写流水**；凡原先写「回写 §十 变更记录」的地方一律改指该文档。',
-            '**SVN 提交（2026-12-07 需求方定）**：用户说「提交SVN」→ 调 `pm_svn_commit`（**默认预演，只列清单**）→ 用户回「确认」→ 再调 `pm_svn_commit(confirm=true)` 提交；**定稿动作末尾只提醒一句「如需提交 SVN 请说一声」，不自动提交**；范围 = 当前需求文件夹白名单（PRD / 原型 / 分片 / 变更清单）+ 工作副本内已修改的索引表；**冲突 / 锁定 / 认证失败立即停止**；路径不写死（从当前文档向上找 `.svn`）；**一次「提交SVN」只预演，不直接提**；**提交消息必须言之有物（硬要求）**：助手必须按本次会话实际改动写 `summary`——**1–N 条「改了什么」**，**没有 summary 工具拒绝提交**；**summary 硬校验**：必须含 **§ 章节引用** 与 **「同步」说明**（改了口径写明同步了哪些章节/文档；新建需求写「同步：无」），否则拒绝；**写法照需求变更清单**：每条 = ①一句话结论/新规则 ②落点（§x 第 y 行 / 页面 / 文件）③同步了哪些章节/文档 ④必要的边界、例外、待确认项（如「执行中能否退回未开始由开发按现状确认」）；预演里的「改动定位」给出 § 与行范围，供你写准；工具自动 diff 摘要只在预演里供核对，**不写进最终日志**；不许只写「修改提交」这种笼统消息。',
+            '**SVN 提交（2026-12-07 需求方定）**：用户说「提交SVN」→ 调 `pm_svn_commit`（**默认预演，只列清单**）→ 用户回「确认」→ 再调 `pm_svn_commit(confirm=true)` 提交；**定稿动作末尾只提醒一句「如需提交 SVN 请说一声」，不自动提交**；范围 = 当前需求文件夹白名单（PRD / 原型 / 分片 / 变更清单）+ 工作副本内已修改的索引表；**冲突 / 锁定 / 认证失败立即停止**；路径不写死（从当前文档向上找 `.svn`）；**一次「提交SVN」只预演，不直接提**；**首次提交（文件未提交过 SVN：`?` / `A`，且无已版本化文件改动、无索引表改动）不需要 `summary`，工具自动生成简短提交消息并直接提交；再次提交（含已版本化文件的修改/删除/替换）才必须 `summary`（含 § 与「同步」说明）**；**再次提交时提交消息必须言之有物（硬要求）**：助手必须按本次会话实际改动写 `summary`——**1–N 条「改了什么」**，**没有 summary 工具拒绝提交**；**summary 硬校验**：必须含 **§ 章节引用** 与 **「同步」说明**（改了口径写明同步了哪些章节/文档；新建需求写「同步：无」），否则拒绝；**写法照需求变更清单**：每条 = ①一句话结论/新规则 ②落点（§x 第 y 行 / 页面 / 文件）③同步了哪些章节/文档 ④必要的边界、例外、待确认项（如「执行中能否退回未开始由开发按现状确认」）；预演里的「改动定位」给出 § 与行范围，供你写准；工具自动 diff 摘要只在预演里供核对，**不写进最终日志**；不许只写「修改提交」这种笼统消息。',
             '写作 PRD 前先用 pm_glossary_get 读取既有术语，引用一致的术语定义。',
             '设计页面 / 画 demo **之前**先用 `pm_ui_precedent` 查先例（本机 demo 原型库 + 工作区 PRD 台账 + 记忆后端）：命中就**对齐**并在回复里写明对齐对象（需求号 / 页面名 / demo 路径），未命中才按第一性原理新设计并说明理由；设计遵循 `ui-design-first-principles` 技能（**认知正确 > 一致性 > 新形态**），画 demo 时用 `brief` 参数把设计要求与对齐先例写进 demo 目录。',
             '**demo 画面纯净度（描述类内容一律出画面）**：demo 页**只画功能本体**——判据：**把这段文字删掉，界面会少一个可操作 / 可判定的功能吗**？**不会 = 描述类内容，出画面**（口径说明 / 字段解释 / 计算口径 / 数据来源 / 覆盖范围 / 「演示示例数据」这类标注）；**会 = 功能本体，留画面**（标题栏 / 查询条件 / 按钮 / 表格列 / **产品要求界面显示的提示语·空状态·公告**，须能在 PRD §七 找到出处）。**原因**：AI 参考 demo 实现时**只认画面**，画进去的说明会被当成「界面上要有这一块」照做。**落点**：描述类内容写进 demo 目录的 **《说明.md》**（人读）＋ 就地解释用 **HTML 注释**（源码级、截图不可见），`NOTICE.md` 只留指针；**口径真源仍是 PRD**。**画面内不得出现说明块 / 注解框 / 图例 / 脚注这类非交互容器**。',
@@ -2656,7 +2669,7 @@ export function apply(ctx: Context, config: Config): void {
     // ── 11. pm_svn_commit：SVN 提交（两段式：预演 → 确认后提交）──────────────────
     ctx.effect(() => ctx.tools.register(defineTool({
         name: 'pm_svn_commit',
-        description: 'SVN 提交（两段式）：默认只预演——列出当前需求文件夹内将新增/修改/删除的交付物（PRD / 原型 / 分片 / 变更清单 / **决策台账（交付版）**）+ 工作副本内已修改的《PRD 文档索引》；**确认提交必须提供 summary（1–N 条本次实际改了什么），且 summary 必须含 § 章节引用与「同步」说明，否则拒绝**；confirm=true 才执行 svn add + commit。范围白名单、内部件自动排除（`_评审/` 与 `-决策台账（内部）.md` 不进）；冲突 / 锁定 / 认证失败立即停止；不写死路径（从文档向上找 .svn）；不保存/不传递密码；本机 svn 不支持中文路径时拒绝并可用 fallback=gui 打开 TortoiseSVN 提交对话框',
+        description: 'SVN 提交（两段式）：默认只预演——列出当前需求文件夹内将新增/修改/删除的交付物（PRD / 原型 / 分片 / 变更清单 / **决策台账（交付版）**）+ 工作副本内已修改的《PRD 文档索引》；**首次提交（仅未提交过 SVN 的新增文件，无已版本化文件改动）不需要 summary，工具自动生成简短提交消息并直接提交；再次提交（含已版本化文件的修改/删除/替换）必须提供 summary（1–N 条本次实际改了什么），且 summary 必须含 § 章节引用与「同步」说明，否则拒绝**；confirm=true 才执行 svn add + commit。范围白名单、内部件自动排除（`_评审/` 与 `-决策台账（内部）.md` 不进）；冲突 / 锁定 / 认证失败立即停止；不写死路径（从文档向上找 .svn）；不保存/不传递密码；本机 svn 不支持中文路径时拒绝并可用 fallback=gui 打开 TortoiseSVN 提交对话框',
         parameters: {
             path: { type: 'string', required: true, description: 'PRD 文件或需求文件夹的路径（工具从它向上找 .svn 工作副本根；不要给工作副本根）' },
             action: { type: 'string', description: '动作：定稿 | 修改（默认）| 其它；参与自动提交消息「<需求号>.<主题>：<动作>提交」' },
