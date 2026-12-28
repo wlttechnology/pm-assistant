@@ -78,7 +78,7 @@ https://wlttechnology.github.io/pm-assistant/index.json
 
 ### 方式 B：离线套件（内网/无 GitHub 时）
 
-下载：[`kit/pm-workflow-kit-v1.47.0.zip`](kit/pm-workflow-kit-v1.47.0.zip)（约 2.06 MB，SHA256 `3a7e23d0b9c3a555dbb1fcc5477f099c6e7b8bb1e3ac53c50b2597c66dccba28`）
+下载：[Release v1.47.0 · `pm-workflow-kit-v1.47.0.zip`](https://github.com/wlttechnology/pm-assistant/releases/download/v1.47.0/pm-workflow-kit-v1.47.0.zip)（仓库内备份：`kit/pm-workflow-kit-v1.47.0.zip`）（约 2.06 MB，SHA256 `3a7e23d0b9c3a555dbb1fcc5477f099c6e7b8bb1e3ac53c50b2597c66dccba28`）
 
 → 解压 → 运行 `install.cmd`（Windows）或 `./install.sh`（macOS/Linux）→ 重启 DSH。
 
