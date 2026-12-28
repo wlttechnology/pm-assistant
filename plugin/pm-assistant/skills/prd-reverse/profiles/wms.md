@@ -1,7 +1,7 @@
 # PROFILE: wms —— 【物联通 WMS】（含 TMS 小程序端）
 
-> 事实基线：2026-10-27 实测 `{{CODE_ROOT}}\wms` 与 `{{PRD_ROOT}}\trunk\2.WMS`。
-> **本产品线有明确的配套真源索引表**，开工前必读：`{{PRD_ROOT}}\trunk\2.WMS\WMS PRD文档索引.md`（表里写明"文件名/目录可能被人改动，一律以本表为准"）。
+> 事实基线：2026-10-27 实测 `（未配置：源码未启用）\wms` 与 `F:\PRD_SVN\trunk\2.WMS`。
+> **本产品线有明确的配套真源索引表**，开工前必读：`F:\PRD_SVN\trunk\2.WMS\WMS PRD文档索引.md`（表里写明"文件名/目录可能被人改动，一律以本表为准"）。
 
 ## 1. 端候选（**目录证据，不等于最终业务端划分**）
 
@@ -21,16 +21,16 @@
 
 | 用途 | 路径 | 读/写 |
 |---|---|---|
-| **Web 菜单层级（一/二/三级）** | `{{PRD_ROOT}}\trunk\2.WMS\WMS权限配置表\WMS WEB端菜单总表.md` | **只读** |
-| 既有 PRD（历史模块划分、术语用法） | `{{PRD_ROOT}}\trunk\2.WMS\WMS8.3|8.5|8.6|8.7\` | 只读 |
-| PRD 索引表（找文件先查它） | `{{PRD_ROOT}}\trunk\2.WMS\WMS PRD文档索引.md` | 只读 |
-| TMS 需求文档 | `{{CODE_ROOT}}\wms\Docs\TMS需求\` | 只读参照 |
+| **Web 菜单层级（一/二/三级）** | `F:\PRD_SVN\trunk\2.WMS\WMS权限配置表\WMS WEB端菜单总表.md` | **只读** |
+| 既有 PRD（历史模块划分、术语用法） | `F:\PRD_SVN\trunk\2.WMS\WMS8.3|8.5|8.6|8.7\` | 只读 |
+| PRD 索引表（找文件先查它） | `F:\PRD_SVN\trunk\2.WMS\WMS PRD文档索引.md` | 只读 |
+| TMS 需求文档 | `（未配置：源码未启用）\wms\Docs\TMS需求\` | 只读参照 |
 
 规则：一级模块名先对齐菜单总表；对不上的才用事件聚类命名，并标「自造模块名·待确认」。
 
 ## 3. 术语真源
 
-`{{PRD_ROOT}}\trunk\2.WMS\WMS常备知识文档\WMS术语标准名与禁用同义对照表（草稿-待审）.md`
+`F:\PRD_SVN\trunk\2.WMS\WMS常备知识文档\WMS术语标准名与禁用同义对照表（草稿-待审）.md`
 
 **草稿期只作参考、不阻断**：用它对齐同一实体的叫法（业务单 / 单据 / 源单 这类混用要归一）；表里没有的实体，首次出现即落术语表并标「自造名·待确认」。
 
@@ -55,7 +55,7 @@ WMS 对外是三个产品版本：**商贸版 / 生产版 / 平台版**。
 ## 6. 落点
 
 ```
-OUT = {{CODE_ROOT}}\wms\Docs\<SCOPE>PRD\
+OUT = （未配置：源码未启用）\wms\Docs\<SCOPE>PRD\
 ```
 该库已有 `Docs`（**大写**），目前只含 `TMS需求`。
 
@@ -63,7 +63,7 @@ OUT = {{CODE_ROOT}}\wms\Docs\<SCOPE>PRD\
 
 | 路径 | 用途 |
 |---|---|
-| `{{CODE_ROOT}}\wms\AGENTS.md` | 仓库自述规则，S0 先读 |
+| `（未配置：源码未启用）\wms\AGENTS.md` | 仓库自述规则，S0 先读 |
 | `Backend\开发规范`、`Backend\AI文档`、`Backend\WMS知识库` | 技术栈与既有约定线索 |
 | `Backend\库结构设计`、`Backend\存储过程` | S4 实体反查的实体清单来源 |
 | `AndroidApp\app`、`AndroidApp\common_utils`、`module_dependency` | APP 端入口与模块依赖 |

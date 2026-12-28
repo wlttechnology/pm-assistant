@@ -38,4 +38,4 @@
 ```
 OUT = <SRC>\<Docs|docs>\<SCOPE>PRD\
 ```
-`Docs` / `docs` 都没有时新建 `Docs`。**绝不写进 `{{PRD_ROOT}}`**，也不写进会话工作区。
+`Docs` / `docs` 都没有时新建 `Docs`。**绝不写进 `F:\PRD_SVN`**，也不写进会话工作区。
