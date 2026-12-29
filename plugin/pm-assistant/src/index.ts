@@ -373,17 +373,26 @@ function findTortoiseProc(): string {
 function openTortoiseCommit(plan: SvnPlan): string {
     const tp = findTortoiseProc();
     if (!tp || !plan.reqDir) return '⛔ 未找到 TortoiseSVN（TortoiseProc.exe）——无法打开 GUI 提交对话框。';
-    const r = spawnSync(tp, ['/command:commit', `/path:${plan.reqDir}`, `/logmsg:${plan.message}`, '/closeonend:2'], { timeout: 20000 });
-    if (r.error) return `⛔ 打开 TortoiseSVN 失败：${String((r.error as any).message || r.error)}`;
-    return [
-        '## 🐢 已打开 TortoiseSVN 提交对话框（GUI）',
-        '',
-        `- 路径：\`${plan.reqDir}\``,
-        `- 消息：\`${plan.message}\``,
-        '',
-        '> 本机命令行 SVN 不支持中文路径，因此改为 GUI 提交：请在对话框中确认文件清单并点「确定」。',
-        '> 提交完成后告诉我，我可以把本次提交记进变更清单（如需）。',
-    ].join('\n');
+    // 2026-12-29：不能把中文消息直接塞进 /logmsg: 命令行参数——TortoiseSVN 1.8 会把 UTF-8 二次编码成
+    // 「å®šåˆ¶」类乱码入库。改为写 UTF-8 临时文件，让 TortoiseProc 用 /logmsgfile: 读（对话框实测中文正常）。
+    const msgDir = mkdtempSync(join(tmpdir(), 'pm-svn-gui-msg-'));
+    const msgFile = join(msgDir, 'commit-message.txt');
+    try {
+        writeFileSync(msgFile, plan.message + '\n', 'utf8');
+        const r = spawnSync(tp, ['/command:commit', `/path:${plan.reqDir}`, `/logmsgfile:${msgFile}`, '/closeonend:2'], { timeout: 20000 });
+        if (r.error) return `⛔ 打开 TortoiseSVN 失败：${String((r.error as any).message || r.error)}`;
+        return [
+            '## 🐢 已打开 TortoiseSVN 提交对话框（GUI）',
+            '',
+            `- 路径：\`${plan.reqDir}\``,
+            `- 消息：\`${plan.message}\``,
+            '',
+            '> 本机命令行 SVN 不支持中文路径，因此改为 GUI 提交：请在对话框中确认文件清单并点「确定」。',
+            '> 提交完成后告诉我，我可以把本次提交记进变更清单（如需）。',
+        ].join('\n');
+    } finally {
+        try { rmSync(msgDir, { recursive: true, force: true }); } catch { /* 忽略 */ }
+    }
 }
 
 interface SvnPlan {
@@ -419,6 +428,106 @@ function pmRunsDir(): string {
 function pmFileHash(file: string): string {
     return createHash('sha256').update(readFileSync(file)).digest('hex');
 }
+/** 界面一致性核对（ASCII ↔ Demo）必出项（2026-12-28）：评审记录必须有该小节、五类核对项齐全、且「界面一致性结论：通过」。 */
+function pmUiConsistencyInfo(body: string): { ok: boolean; detail: string } {
+    const lines = String(body || '').split(/\r?\n/);
+    const start = lines.findIndex((l) => /^#{1,6}\s*.*界面一致性核对/.test(l));
+    if (start < 0) return { ok: false, detail: '缺「界面一致性核对（ASCII ↔ Demo）」小节' };
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+        if (/^#{1,6}\s/.test(lines[i])) { end = i; break; }
+    }
+    const sec = lines.slice(start, end).join('\n');
+    const verdict = /界面一致性结论\s*[：:]\s*(通过|不通过)/.exec(sec);
+    const need: Array<[RegExp, string]> = [
+        [/区块|布局/, '区块/布局'], [/字段/, '字段'], [/按钮/, '按钮'], [/提示语|文案/, '提示语/文案'], [/顺序|位置/, '顺序/位置'],
+    ];
+    const missing = need.filter(([re]) => !re.test(sec)).map(([, name]) => name);
+    if (!verdict) return { ok: false, detail: '缺「界面一致性结论：通过 | 不通过」（写在界面一致性核对小节内）' };
+    if (verdict[1] !== '通过') return { ok: false, detail: '界面一致性结论为「不通过」（ASCII ↔ Demo 差异未处理完）' };
+    if (missing.length) return { ok: false, detail: '界面一致性核对缺核对项：' + missing.join('、') };
+    return { ok: true, detail: '界面一致性核对通过' };
+}
+/** 六维机检清单（2026-12-28）：逐项固定 ID 必须存在、通过（条件项可「不适用」）、且每项必须有证据。 */
+const PM_CHECK_V5 = ['概念定义', '数据源与上下游', '字段取值', '状态与并发', '失败与回退', '权限与配置', '边界与规模'];
+const PM_CHECK_V6 = ['可判定', '边界值清单', '异常恢复用例', '测试要先准备哪些数据', '多端一致性', '目标覆盖映射'];
+const PM_CHECK_C = ['跨章节', '跨姊妹文档', '跨变更点（漏改）', '跨平台/产品系列', '跨表', '受影响下游'];
+const PM_CHECK_A: Array<[string, string, boolean?]> = [
+    ['A1', '叫法一致性'], ['A2', '提示语完备性'], ['A3', '跨文档一致性'], ['A4', '变更清单核对'],
+    ['A5', '报表导出规范', true], ['A6', '可确认项确认', true], ['A7', '文档边界与体积'], ['A8', '膨胀检查'],
+    ['A9', '删减检验（可删内容清单）'], ['A10', '难懂句子清单'], ['A11', '正文准入四条'],
+    ['A12', '决策台账落实', true], ['A13', '权限/菜单配套表同步', true], ['A14', 'demo 画面纯净度', true],
+];
+const PM_CHECK_ITEMS: Array<{ id: string; label: string; conditional?: boolean }> = [
+    ...PM_CHECK_V5.map((label, i) => ({ id: 'V5-' + (i + 1), label })),
+    ...PM_CHECK_V6.map((label, i) => ({ id: 'V6-' + (i + 1), label })),
+    ...PM_CHECK_C.map((label, i) => ({ id: 'C' + (i + 1), label })),
+    ...Array.from({ length: 12 }, (_, i) => ({ id: 'Q-D' + (i + 1), label: '开发反问 D' + (i + 1) })),
+    ...Array.from({ length: 8 }, (_, i) => ({ id: 'Q-T' + (i + 1), label: '测试反问 T' + (i + 1) })),
+    ...PM_CHECK_A.map(([id, label, conditional]) => ({ id, label, conditional: !!conditional })),
+];
+
+function pmChecklistInfo(body: string): { ok: boolean; detail: string } {
+    const lines = String(body || '').split(/\r?\n/);
+    const start = lines.findIndex((l) => /^#{1,6}\s*.*六维机检清单/.test(l));
+    if (start < 0) return { ok: false, detail: '缺「六维机检清单」小节（逐项结论 + 证据）' };
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+        if (/^#{1,6}\s/.test(lines[i])) { end = i; break; }
+    }
+    const sec = lines.slice(start, end).join('\n');
+    const found = new Map<string, { status: string; evidence: string }>();
+    for (const raw of sec.split(/\r?\n/)) {
+        const t = raw.trim();
+        if (!t.startsWith('|')) continue;
+        const cells = t.split('|').slice(1, -1).map((c) => c.trim());
+        if (cells.length < 4) continue;
+        const id = cells[0].replace(/[*`]/g, '').toUpperCase();
+        if (!PM_CHECK_ITEMS.some((it) => it.id === id)) continue;
+        found.set(id, { status: cells[2] || '', evidence: cells[3] || '' });
+    }
+    const missing: string[] = [];
+    const bad: string[] = [];
+    const placeholder = /^(—|-|无|略|见上|同上|\/|N\/A|TBD|待补|待定|\s*)$/i;
+    for (const it of PM_CHECK_ITEMS) {
+        const row = found.get(it.id);
+        if (!row) { missing.push(it.id + ' ' + it.label); continue; }
+        const st = row.status;
+        const isFail = /❌|不通过/.test(st);
+        const isNa = /⬜|不适用/.test(st);
+        const isPass = /✅|通过/.test(st) && !isFail && !isNa;
+        if (isFail) bad.push(it.id + ' ' + it.label + '（结论不通过）');
+        else if (isNa && !it.conditional) bad.push(it.id + ' ' + it.label + '（该核对项不允许「不适用」）');
+        else if (!isPass && !isNa) bad.push(it.id + ' ' + it.label + '（结论未填 ✅/⬜/❌）');
+        else if (row.evidence.length < 2 || placeholder.test(row.evidence)) bad.push(it.id + ' ' + it.label + '（缺证据）');
+    }
+    if (missing.length || bad.length) {
+        const parts: string[] = [];
+        if (missing.length) parts.push('缺机检项 ' + missing.length + ' 项（' + missing.slice(0, 6).map((m) => m.split(' ')[0]).join('、') + (missing.length > 6 ? ' 等' : '') + '）');
+        if (bad.length) parts.push('机检项未通过/缺证据 ' + bad.length + ' 项（' + bad.slice(0, 6).join('；') + (bad.length > 6 ? ' 等' : '') + '）');
+        return { ok: false, detail: parts.join('；') };
+    }
+    return { ok: true, detail: '六维机检清单通过（' + PM_CHECK_ITEMS.length + ' 项）' };
+}
+
+function pmRecordEval(body: string): { ok: boolean; parts: string[] } {
+    const hasVerdict = /结论\s*[：:]\s*(通过|修改后通过|不通过)/.test(body);
+    const pass = /结论\s*[：:]\s*(通过|修改后通过)/.test(body);
+    const hasSix = /六维/.test(body);
+    const ui = pmUiConsistencyInfo(body);
+    const ck = pmChecklistInfo(body);
+    const parts: string[] = [];
+    if (!hasVerdict) parts.push('缺「结论：通过 / 修改后通过 / 不通过」');
+    else if (!pass) parts.push('结论为「不通过」');
+    if (!hasSix) parts.push('缺「六维」字样');
+    if (!/(^|\n)\s*(?:[-*]\s*)?(?:\*\*)?日期(?:\*\*)?\s*[：:]/.test(body)) parts.push('缺「日期」');
+    if (!/PRD\s*版本\s*[：:]/.test(body)) parts.push('缺「PRD 版本」');
+    if (!/六维评分/.test(body)) parts.push('缺「六维评分」');
+    if (!ck.ok) parts.push(ck.detail);
+    if (!ui.ok) parts.push(ui.detail);
+    return { ok: parts.length === 0, parts };
+}
+
 function pmReviewInfo(prdPath: string): { ok: boolean; file: string; detail: string } {
     const abs = resolve(prdPath);
     const base = (abs.split(/[\\/]/).pop() || '').replace(/\.md$/i, '');
@@ -434,10 +543,336 @@ function pmReviewInfo(prdPath: string): { ok: boolean; file: string; detail: str
     }
     if (!recFile) return { ok: false, file: '', detail: '缺六维评审记录（_评审/<PRD名>-六维评审记录.md）' };
     const body = (() => { try { return readFileSync(recFile, 'utf8'); } catch { return ''; } })();
-    const hasVerdict = /结论\s*[：:]\s*(通过|修改后通过|不通过)/.test(body);
-    const pass = /结论\s*[：:]\s*(通过|修改后通过)/.test(body);
-    const hasSix = /六维/.test(body);
-    return { ok: hasVerdict && pass && hasSix, file: recFile, detail: hasVerdict && pass && hasSix ? '六维评审通过' : (!hasVerdict ? '缺「结论：通过 / 修改后通过 / 不通过」' : !pass ? '结论为「不通过」' : '缺「六维」字样') };
+    const ev = pmRecordEval(body);
+    return { ok: ev.ok, file: recFile, detail: ev.ok ? '六维评审通过（机检清单 ' + PM_CHECK_ITEMS.length + ' 项 + 界面一致性核对）' : ev.parts.join('；') };
+}
+
+/** 取某个标题下的正文（到下一个同级或更高级标题为止） */
+function pmSectionByKeyword(body: string, keyword: string): string {
+    const lines = body.split(/\r?\n/);
+    const start = lines.findIndex((l) => /^#{1,6}\s/.test(l) && l.includes(keyword));
+    if (start < 0) return '';
+    const lvl = (lines[start].match(/^#+/) || [''])[0].length;
+    let end = lines.length;
+    for (let i = start + 1; i < lines.length; i++) {
+        const m = /^(#{1,6})\s/.exec(lines[i]);
+        if (m && m[1].length <= lvl) { end = i; break; }
+    }
+    return lines.slice(start, end).join('\n');
+}
+
+/** 取正文扫描行：跳过围栏代码、指定章节、以及「由开发自行确定的事项」小节 */
+function pmScanLines(body: string, skipSections: string[]): Array<{ line: number; text: string }> {
+    const lines = body.split(/\r?\n/);
+    const out: Array<{ line: number; text: string }> = [];
+    let inCode = false;
+    let skipLevel = 0;
+    for (let i = 0; i < lines.length; i++) {
+        const raw = lines[i];
+        if (/^\s*```/.test(raw)) { inCode = !inCode; continue; }
+        if (inCode) continue;
+        const m = /^(#{1,6})\s/.exec(raw);
+        if (m) {
+            const lvl = m[1].length;
+            if (skipLevel && lvl <= skipLevel) skipLevel = 0;
+            if (!skipLevel && (skipSections.some((k) => raw.includes(k)) || raw.includes('由开发自行确定的事项'))) skipLevel = lvl;
+        }
+        if (skipLevel) continue;
+        out.push({ line: i + 1, text: raw });
+    }
+    return out;
+}
+
+/** 解析文档信息里的字段值（支持横排/竖排 markdown 表与「字段：值」行） */
+function pmDocInfoValue(sec: string, key: string): string {
+    const lines = sec.split(/\r?\n/);
+    const blocks = pmParseTableBlocks(lines);
+    for (const b of blocks) {
+        const header = lines[b.start].split('|').slice(1, -1).map((c) => c.trim().replace(/\*\*/g, ''));
+        const idx = header.findIndex((h) => h === key || h.includes(key));
+        if (idx >= 0) {
+            const dataLine = lines[b.sep + 1];
+            if (dataLine) {
+                const cells = dataLine.split('|').slice(1, -1).map((c) => c.trim().replace(/\*\*/g, ''));
+                if (cells[idx]) return cells[idx].trim();
+            }
+        }
+        for (let r = b.sep + 1; r < b.end; r++) {
+            const cells = lines[r].split('|').slice(1, -1).map((c) => c.trim().replace(/\*\*/g, ''));
+            if (cells[0] === key && cells[1]) return cells[1].trim();
+        }
+    }
+    const re = new RegExp('(?:\\*\\*)?' + key + '(?:\\*\\*)?\\s*[：:]\\s*([^\\n]+)');
+    const m = re.exec(sec);
+    return m ? m[1].replace(/\*\*/g, '').trim() : '';
+}
+
+function pmVersionToken(v: string): string {
+    const m = /[vV]?(\d+(?:\.\d+)+)/.exec(v || '');
+    return m ? m[1] : '';
+}
+
+/** 提示语完备性机检（2026-12-28）：有「提示语」小节时必须能找到五要素表，逐行查缺项 / 占位写法 / 编号重复 */
+function pmPromptIssues(body: string): { issues: string[]; warnings: string[] } {
+    const issues: string[] = [];
+    const warnings: string[] = [];
+    const sec = pmSectionByKeyword(body, '提示语');
+    if (!sec) return { issues, warnings };
+    const lines = sec.split(/\r?\n/);
+    const blocks = pmParseTableBlocks(lines);
+    let found = 0;
+    let rows = 0;
+    const seen = new Set<string>();
+    for (const b of blocks) {
+        const header = lines[b.start].split('|').slice(1, -1).map((c) => c.trim().replace(/\*\*/g, ''));
+        const idx = {
+            id: header.findIndex((h) => h === '#' || h.includes('编号')),
+            trig: header.findIndex((h) => h.includes('触发') || h.includes('场景')),
+            form: header.findIndex((h) => h.includes('形式')),
+            text: header.findIndex((h) => h.includes('文案')),
+            end: header.findIndex((h) => /消失|时长|关闭/.test(h)),
+        };
+        // 两种真实格式都认：五要素表（编号/触发/形式/文案/消失）+ 三列表（场景/形式/文案，时长写在形式里）
+        const full = idx.id >= 0 && idx.trig >= 0 && idx.form >= 0 && idx.text >= 0 && idx.end >= 0;
+        const compact = idx.trig >= 0 && idx.form >= 0 && idx.text >= 0;
+        if (!full && !compact) continue;
+        found++;
+        for (let r = b.sep + 1; r < b.end; r++) {
+            const cells = lines[r].split('|').slice(1, -1).map((c) => c.trim().replace(/\*\*/g, ''));
+            const maxIdx = Math.max(...(full ? [idx.id, idx.trig, idx.form, idx.text, idx.end] : [idx.trig, idx.form, idx.text]));
+            if (cells.length <= maxIdx) {
+                issues.push('提示语行缺列：' + lines[r].trim().slice(0, 40));
+                continue;
+            }
+            rows++;
+            let id = '';
+            if (full) {
+                id = cells[idx.id];
+                if (!id || /^—+$/.test(id)) issues.push('提示语缺编号：' + lines[r].trim().slice(0, 40));
+                else if (seen.has(id)) warnings.push('提示语编号重复（可能是分平台章节复用编号，请人工确认）：' + id);
+                else seen.add(id);
+            }
+            const miss: string[] = [];
+            const soft: string[] = [];
+            const scene = cells[idx.trig];
+            const form = cells[idx.form];
+            const text = cells[idx.text];
+            if (!scene || /^—+$/.test(scene)) miss.push('触发时机');
+            if (!form || /^—+$/.test(form)) miss.push('形式');
+            if (!text || /^(要有提示|给出提示|提示失败|友好提示|提示具体原因|待补|TBD|由开发定|—+)$/.test(text)) miss.push('完整文案原文');
+            if (full && (!cells[idx.end] || /^—+$/.test(cells[idx.end])) && !/不提示|不涉及/.test(form)) soft.push('消失/关闭');
+            const primaryForm = form.replace(/[（(][^）)]*[）)]/g, '').trim();
+            if (!full && /^(toast|轻提示)/i.test(primaryForm) && !/秒|消失|关闭/.test(form)) soft.push('消失时长（toast / 轻提示须写几秒消失，除非小节内已有全局说明）');
+            if (miss.length) issues.push('提示语 ' + (id ? id + ' ' : '') + '「' + (scene || '?').slice(0, 24) + '」缺：' + miss.join('、'));
+            if (soft.length) warnings.push('提示语 ' + (id ? id + ' ' : '') + '「' + (scene || '?').slice(0, 24) + '」建议补：' + soft.join('、'));
+        }
+    }
+    if (!found) warnings.push('有「提示语」小节但没有可核验的提示语表（五要素表或「场景 / 形式 / 文案」三列表）——请人工确认提示语是否写全');
+    else if (rows === 0) warnings.push('提示语表没有数据行');
+    return { issues, warnings };
+}
+
+/** 术语标准名对照表：只有表头状态不是「草稿 / 待审」时才作为硬判据（表自身口径：草稿只作参考） */
+function pmTermTableFile(prdRoot?: string): string {
+    const roots: string[] = [];
+    if (prdRoot) roots.push(String(prdRoot).replace(/[\\/]+$/, ''));
+    try {
+        const c = readLocalConfig();
+        if (c && c.prdRoot) roots.push(String(c.prdRoot).replace(/[\\/]+$/, ''));
+    } catch { /* ignore */ }
+    for (const r of roots) {
+        const d = join(r, 'trunk', '2.WMS', 'WMS常备知识文档');
+        if (!existsSync(d)) continue;
+        try {
+            const f = readdirSync(d).find((n) => /术语.*对照表/.test(n) && /\.md$/i.test(n));
+            if (f) return join(d, f);
+        } catch { /* ignore */ }
+    }
+    return '';
+}
+
+function pmTermIssues(body: string, prdRoot?: string, label?: string): string[] {
+    const file = pmTermTableFile(prdRoot);
+    if (!file) return [];
+    let table = '';
+    try { table = readFileSync(file, 'utf8'); } catch { return []; }
+    const head = table.slice(0, 800);
+    if (/草稿|待审/.test(head)) return [];
+    const lines = table.split(/\r?\n/);
+    const blocks = pmParseTableBlocks(lines);
+    const pairs: Array<{ standard: string; banned: string[] }> = [];
+    for (const b of blocks) {
+        const header = lines[b.start].split('|').slice(1, -1).map((c) => c.trim().replace(/\*\*/g, ''));
+        const si = header.findIndex((h) => h.includes('标准名'));
+        const bi = header.findIndex((h) => h.includes('禁用'));
+        if (si < 0 || bi < 0) continue;
+        for (let r = b.sep + 1; r < b.end; r++) {
+            const cells = lines[r].split('|').slice(1, -1).map((c) => c.trim());
+            const rawStd = (cells[si] || '').replace(/\*\*/g, '');
+            if (!rawStd || /[；;]/.test(rawStd)) continue;
+            const standard = rawStd.replace(/[（(].*$/, '').trim();
+            const banned = (cells[bi] || '').replace(/\*\*/g, '').split(/[\/、,，]/).map((s) => s.replace(/[（(].*$/, '').trim()).filter((w) => w.length >= 2 && !/^—+$/.test(w));
+            if (standard && banned.length) pairs.push({ standard, banned });
+        }
+    }
+    if (!pairs.length) return [];
+    const scan = pmScanLines(body, []);
+    const issues: string[] = [];
+    const seen = new Set<string>();
+    for (const p of pairs) {
+        for (const w of p.banned) {
+            if (seen.has(w + '=>' + p.standard)) continue;
+            seen.add(w + '=>' + p.standard);
+            const hits = scan.filter((l) => l.text.includes(w));
+            if (hits.length) issues.push((label ? '《' + label + '》' : '') + '叫法禁用词「' + w + '」命中 ' + hits.length + ' 处（L' + hits.slice(0, 5).map((h) => h.line).join('、L') + (hits.length > 5 ? ' 等' : '') + '）：统一用标准名「' + p.standard + '」');
+        }
+    }
+    return issues;
+}
+
+/** 同需求号的姊妹 PRD（同目录、同号前缀、含「需求文档」） */
+function pmSiblingDocs(abs: string): string[] {
+    const dir = dirname(abs);
+    const base = abs.split(/[\\/]/).pop() || '';
+    const m = /^(\d+)[.．]/.exec(base);
+    if (!m) return [];
+    const re = new RegExp('^' + m[1] + '[.．]');
+    let names: string[] = [];
+    try {
+        names = readdirSync(dir).filter((f) => f.endsWith('.md') && f !== base && re.test(f) && /需求文档/.test(f) && !/变更|清单|评审|索引|分片|归档|切分|决策/.test(f));
+    } catch { return []; }
+    return names.sort().map((f) => join(dir, f));
+}
+
+function pmCrossDocIssues(abs: string, infoSec: string, progress: string, prdRoot?: string): string[] {
+    const sibs = pmSiblingDocs(abs);
+    if (!sibs.length) return [];
+    const issues: string[] = [];
+    const myVer = pmVersionToken(pmDocInfoValue(infoSec, '版本'));
+    for (const s of sibs) {
+        const nm = s.split(/[\\/]/).pop() || s;
+        let sb = '';
+        try { sb = readFileSync(s, 'utf8'); } catch { continue; }
+        const sInfo = pmSectionByKeyword(sb, '文档信息') || sb.slice(0, 4000);
+        const sVer = pmVersionToken(pmDocInfoValue(sInfo, '版本'));
+        const sProg = (sInfo.match(/未投入开发|已投入开发|已上线/) || [''])[0];
+        if (myVer && sVer && myVer !== sVer) issues.push('跨文档版本不一致：本文 ' + myVer + ' vs 《' + nm + '》 ' + sVer);
+        if (progress && sProg && progress !== sProg) issues.push('跨文档交付进度不一致：本文 ' + progress + ' vs 《' + nm + '》 ' + sProg);
+        issues.push(...pmTermIssues(sb, prdRoot, nm));
+    }
+    return issues;
+}
+
+/** 变更清单五查（2026-12-28）：基线前后双向、§十 一行指针、文件存在、说明非空、版本一致 */
+function pmChangeListIssues(abs: string, body: string, infoSec: string, progress: string): { issues: string[]; warnings: string[] } {
+    const issues: string[] = [];
+    const warnings: string[] = [];
+    const dir = dirname(abs);
+    const base = (abs.split(/[\\/]/).pop() || '').replace(/\.md$/i, '');
+    const req = (/^(\d+)[.．]/.exec(base) || [])[1] || ((infoSec.match(/需求编号[^\d\n]{0,20}(\d{3,})/) || [])[1] || '');
+    const chgSec = pmSectionByKeyword(body, '变更记录');
+    const getPtr = (sec: string): string => {
+        const link = /\]\(([^)]+\.md)\)/.exec(sec);
+        let p = '';
+        if (link) p = link[1].trim();
+        else {
+            const m = /([^\s|：:()\[\]`]+\.md)/.exec(sec);
+            if (m) p = m[1].trim();
+        }
+        return p.replace(/^[`*"'<\[]+|[`*"'>\]]+$/g, '');
+    };
+    const ownChgFiles = (d: string): string[] => {
+        const out: string[] = [];
+        try {
+            for (const f of readdirSync(d)) {
+                if (!/\.md$/i.test(f) || !/变更(?:点)?清单/.test(f)) continue;
+                const own = f.startsWith(base + '-') || f.startsWith(base + '（') || f.startsWith(base + '(') || (!!req && new RegExp('^' + req + '[-_.]').test(f));
+                if (own) out.push(join(d, f));
+            }
+        } catch { /* ignore */ }
+        return out;
+    };
+    if (progress === '未投入开发') {
+        if (chgSec && !/无|不适用|暂无/.test(chgSec)) issues.push('交付进度=未投入开发：§十 变更记录必须写「无」（或「暂无 / 不适用」）');
+        if (chgSec && getPtr(chgSec)) issues.push('交付进度=未投入开发：§十 不得出现指向变更清单的 .md 指针（基线前不建变更清单）');
+        const pre = [...ownChgFiles(dir), ...ownChgFiles(join(dir, 'docs', 'changes'))];
+        if (pre.length) warnings.push('交付进度=未投入开发：发现同需求号变更清单文件（基线前不应存在，请人工确认是否误建）：' + pre.map((p) => p.split(/[\\/]/).pop()).join('、'));
+    } else if (progress === '已投入开发' || progress === '已上线') {
+        if (!chgSec) {
+            issues.push('交付进度=' + progress + '：缺 §十 变更记录');
+        } else {
+            const chgLines = chgSec.split(/\r?\n/);
+            const pipe = chgLines.filter((l) => /^\s*\|/.test(l) && !/^\s*\|?\s*:?-{3,}/.test(l));
+            const dataRows = Math.max(0, pipe.length - 1);
+            const bullets = chgLines.filter((l) => /^\s*[-*]\s+\S/.test(l)).length;
+            if (dataRows > 1 || bullets > 1) warnings.push('交付进度=' + progress + '：§十 变更记录建议只保留一行指针（当前多行，请人工确认是否逐条流水）');
+            const ptr = getPtr(chgSec);
+            if (!ptr) issues.push('交付进度=' + progress + '：§十 必须有一行指向变更清单文档（.md）的指针');
+            else {
+                let dec = ptr;
+                try { dec = decodeURIComponent(ptr); } catch { /* ignore */ }
+                const cands = [resolve(dir, dec), resolve(dirname(dir), dec), join(dir, dec.split(/[\\/]/).pop() || ''), join(dirname(dir), dec.split(/[\\/]/).pop() || '')];
+                const hit = cands.find((p) => existsSync(p));
+                if (!hit) warnings.push('§十 指向的变更清单文件未找到（请人工确认路径）：' + ptr);
+                else {
+                    const ver = pmVersionToken(pmDocInfoValue(infoSec, '版本'));
+                    if (ver) {
+                        let ct = '';
+                        try { ct = readFileSync(hit, 'utf8'); } catch { /* ignore */ }
+                        const vre = new RegExp('[vV]?' + ver.replace(/\./g, '\\.'));
+                        if (ct && !vre.test(ct)) warnings.push('变更清单未体现当前文档版本 ' + ver + '（请人工确认条目版本是否与交付进度一致）');
+                    }
+                }
+            }
+            const explain = pmDocInfoValue(infoSec, '说明');
+            if (!explain) warnings.push('交付进度=' + progress + '：文档信息「说明」列未见本次变更摘要');
+        }
+    }
+    return { issues, warnings };
+}
+
+/** PRD 机检（2026-12-28）：直接读 PRD 复验可机检项（章节 / 文档信息 / 体积 / 占位与膨胀词 / 源码路径 / 提示语表 / 变更清单 / 叫法 / 跨文档） */
+function pmPrdHardCheck(prdPath: string, prdRoot?: string): { ok: boolean; issues: string[]; warnings: string[] } {
+    const abs = resolve(prdPath);
+    let body = '';
+    try { body = readFileSync(abs, 'utf8'); } catch { return { ok: false, issues: ['读不到 PRD：' + abs], warnings: [] }; }
+    const issues: string[] = [];
+    const warnings: string[] = [];
+    const lines = body.split(/\r?\n/);
+    const headings = lines.filter((l) => /^#{1,6}\s/.test(l));
+    const chapters = ['文档信息', '需求背景', '需求目标', '本次不开发', '关联文档', '术语表', '权限与配置', '需求说明', '影响范围', '验收标准', '变更记录', '后续迭代计划'];
+    const missChap = chapters.filter((k) => !headings.some((h) => h.includes(k)));
+    if (missChap.length) issues.push('缺章节：' + missChap.join('、'));
+    const infoSec = pmSectionByKeyword(body, '文档信息') || body.slice(0, 4000);
+    const needInfo = ['版本', '修订日期', '作者', '状态', '说明', '交付进度', 'UI 依据'];
+    const missInfo = needInfo.filter((k) => !infoSec.includes(k));
+    if (missInfo.length) issues.push('文档信息缺字段：' + missInfo.join('、'));
+    const progress = (infoSec.match(/未投入开发|已投入开发|已上线/) || [''])[0];
+    if (infoSec && !progress) issues.push('文档信息「交付进度」未填三态之一（未投入开发 / 已投入开发 / 已上线）');
+    if (infoSec && !/demo\s*页为准|UI\s*设计稿为准|无界面变更/.test(infoSec)) issues.push('文档信息「UI 依据」未填三态之一（demo 页为准 / UI 设计稿为准 / 无界面变更）');
+    const plainChars = body.replace(/\s+/g, '').length;
+    if (plainChars > 30000) issues.push('正文超 3 万字符（实测 ' + plainChars + ' 字符，≈' + Math.round(plainChars / 2) + ' 词）：先瘦身 / 拆文档，不能只靠分片');
+    const scanLines = pmScanLines(body, ['文档信息', '关联文档', '变更记录']);
+    const patterns: Array<[RegExp, string]> = [
+        [/要有提示|给出提示|提示失败|友好提示|提示具体原因|待补(?![\u4e00-\u9fff])|TBD/, '提示语占位写法'],
+        [/第\s*\d+\s*轮|本轮修改|本轮调整|已更正|曾写反|属命名写反|不锁死列名|研发按现有实现落位/, '过程元信息 / 实现落位'],
+        [/已(?:删除|移除)(?:该|此|本)?功能|原方案作废|现已改为|曾写反/, '历史动作'],
+        [/由此确定|由此推出|反过来说|同理可得|两者互斥|因此不可能|^\s*(?:\*\*)?原因[：:]/, '推演 / 膨胀词'],
+        [/[A-Za-z]:\\|Code_SVN/, '本机源码路径'],
+    ];
+    for (const [re, label] of patterns) {
+        const hits = scanLines.filter((l) => re.test(l.text));
+        if (hits.length) issues.push(label + ' 命中 ' + hits.length + ' 处（L' + hits.slice(0, 5).map((h) => h.line).join('、L') + (hits.length > 5 ? ' 等' : '') + '）：按正文准入/瘦身规则处理');
+    }
+    const pr = pmPromptIssues(body);
+    issues.push(...pr.issues);
+    warnings.push(...pr.warnings);
+    const cl = pmChangeListIssues(abs, body, infoSec, progress);
+    issues.push(...cl.issues);
+    warnings.push(...cl.warnings);
+    issues.push(...pmTermIssues(body, prdRoot));
+    warnings.push(...pmCrossDocIssues(abs, infoSec, progress, prdRoot));
+    return { ok: issues.length === 0, issues, warnings };
 }
 function pmCheckFinalizeRun(args: any): { ok: boolean; error: string } {
     const runId = String(args.runId || '').trim();
@@ -1596,17 +2031,17 @@ export function apply(ctx: Context, config: Config): void {
             '3.10 **定稿与 SVN 硬门禁（2026-12-17）**：**guard 会拦截直接 write/edit 把 PRD 状态写成“定稿”**（除非与 `pm_finalize` 记录哈希匹配）；**校验 ≠ 定稿**：先调 `pm_validate`（校验六维评审记录、生成 runId；不改状态/不冻结；改内容要重新 validate）；**只有用户明确说定稿并确认后**才调 `pm_finalize(runId)`（先问用户；用户确认后 `pm_finalize` 传 `userConfirmed=true`；通过才写状态、冻结、进入定稿沉淀）；`pm_svn_commit` 必须传 `runId`，无 runId / PRD 或评审记录在定稿后被改动 = 拒绝（**例外见 3.10c：人工改字后由 AI 自动重签，不阻断**）；不要把“模型说做完了”当通过，以工具返回为准。',
             '3.10b **定稿必须用户明确同意（2026-12-17）**：写完 PRD 默认状态「草稿」，**不得自动定稿**；只有用户明确说「定稿 / 可以定稿 / 同意定稿」后才调 `pm_finalize`；**不要依赖 DSH 审批弹窗**（当前环境可能关闭审批 → 静默拒绝）；先问用户（建议 `ask_user_question`），用户明确选「确认定稿」后，才调用 `pm_finalize(runId, userConfirmed=true)`；未传 true 不改状态。',
             '3.10c **人工改定稿 PRD 不阻断（2026-12-21 需求方定）**：人工直接改定稿 PRD（改错别字 / 增删一句不涉及业务的话）**是正常操作**——不要求人工重签、不要求跑脚本、不要求 AI 代改；人工改完可直接提交 SVN。**AI 发现 PRD 哈希与最新定稿记录不符（runId 失效）时不要阻断、不要停在报错**：评审记录未变且结论仍为「通过 / 修改后通过」→ 自己 `pm_validate` 取新 runId → `pm_finalize(runId, userConfirmed=true)` 重签（重签是记账、不是重新定稿，**不必再问「是否定稿」**）→ 继续提交，并在回复里说一句「已重签」。旧 runId 不删。**只有评审记录也变了、或结论不再是通过时，才停下来问用户。**（重签只解决「按当前内容继续提交」；**若接下来还要改正文，仍走 3.10 的正常改稿流程：先把状态改回草稿 → 改 → 重新 validate → finalize**，重签不替代改稿。）',
-            '4. 自检（输出前用 pm_prd_check 三段式核查：信息完整性 11 项 → 章节齐备性 → 前后矛盾；缺项或矛盾须修正后重跑）；**评审必须跑 `prd-quality-review` 六维**——维度一~四（章节/逻辑/术语/可读性）＋**维度五 开发视角**（概念 / 数据源上下游 / 字段取值 / 状态与并发 / **失败与回退** / 权限与配置 / 边界规模）＋**维度六 测试视角**（可判定 / 边界值 / 异常恢复 / 测试要先准备哪些数据 / 多端一致 / 目标覆盖），并出**「上下文冲突与漏改核对」**与**「开发 / 测试反问清单」**两张必出表（2026-11-23 需求方要求：**减少开发反过来问产品**）；**决策层风险另用 `pm_selfcheck` 过一遍 ★ 核心项**（该不该做 / 想清没想清 / 风险在哪），结论写进回复——**自查表与 PRD 分工：它不外发、不落进 PRD**；',
+            '4. 自检（输出前用 pm_prd_check 三段式核查：信息完整性 11 项 → 章节齐备性 → 前后矛盾；缺项或矛盾须修正后重跑）；**评审必须跑 `prd-quality-review` 六维**——维度一~四（章节/逻辑/术语/可读性）＋**维度五 开发视角**（概念 / 数据源上下游 / 字段取值 / 状态与并发 / **失败与回退** / 权限与配置 / 边界规模）＋**维度六 测试视角**（可判定 / 边界值 / 异常恢复 / 测试要先准备哪些数据 / 多端一致 / 目标覆盖），并出**「上下文冲突与漏改核对」「界面一致性核对（ASCII ↔ Demo）」「开发 / 测试反问清单」**三张必出表（2026-11-23/12-28 需求方要求：**减少开发反过来问产品**、**ASCII 线稿与 Demo 页一致**）；**评审记录必须附 `## 六维机检清单`**（53 个固定 ID 逐项结论 + 证据，缺项 / ❌ / 缺证据 = 工具阻断）；**决策层风险另用 `pm_selfcheck` 过一遍 ★ 核心项**（该不该做 / 想清没想清 / 风险在哪），结论写进回复——**自查表与 PRD 分工：它不外发、不落进 PRD**；',
             '5. 术语落库（需求讨论中新定义的概念，用 pm_glossary_add 写入术语表，保证跨会话一致）；',
-            '6. **听到「定稿」= 触发固定动作序列（不必再说「审核 PRD」，2026-11-23 需求方确认）**：用户说定稿 / 可以定稿 / 定稿吧 / 出定稿版 时，自动按顺序执行——① 跑 `prd-quality-review` 六维（维度一~六 ＋ 「上下文冲突与漏改核对」 ＋ 「开发 12 问 / 测试 8 问反问清单」）② 跑 `pm_prd_check` 三段式 ③ 核「定稿前先补文档」①~⑨ ④ **写评审记录**（内部件）：`<版本/主题目录>\\_评审\\<PRD 文件名>-六维评审记录.md`（**`_评审/` 放在版本/主题目录层、与需求文件夹平级，不放进需求文件夹**；PRD 在需求文件夹内时 = PRD 所在目录的上一级）——含 日期 / PRD 版本 / **结论：通过 | 修改后通过 | 不通过** / 六维评分 / 冲突漏改核对 / 反问清单；**该文件是内部件：不登记进 PRD §四、不给开发、不进交付面**（对交付来说是无效文件，只作定稿凭据）⑤ 把评审结论 ＋ 前置核对结果贴给用户（通过 / 不通过逐项写清，不许只说已完成）⑤ 全部通过才把文档信息状态改「定稿」；任一不通过 → 不改状态，列问题 ＋ 建议（能改正文就改；不做的进 §三、以后做的进 §十一）。「定稿」不是一个字段赋值，是一套动作的一句话入口——先评审再改状态。原「定稿沉淀」：调 pm_prd_check 传 status="定稿" 取「可用记忆后端 + 沉淀清单」并当场执行：决策 / 被否方案 / 硬约束 / 术语指针 4 类，并织因果边；未装记忆插件时自动降级为仅术语表，不报错）。',
-            '   **定稿前先补文档**：① 产出物含 **demo（HTML 演示）** 时，把 demo 作为 **§四 关联资源** 写入 PRD（单列一张表：资源 | 版本 | 位置 | 用途/效力 | 关联点），并核对 **demo 版本号 == 文档信息「版本」**；② **UI 依据必须已由需求提交人明确**（**定稿必填**，三态单选：**demo 页为准（可直接生产） / UI 设计稿为准（demo 仅供理解） / 无界面变更**）——= UI 设计稿为准时把设计稿链接登记进 §四 关联资源表，**未明确不许定稿**；③ 同类页面共用 1 个 demo 模板页时，在 §七 写明 **demo 覆盖范围 + 逐页差异**；④ 相关需求 MD 写**路径与名称**、需求编号（禅道）写进**文档信息**；⑤ §九 验收里加一条 **UI 依据核对**用例（demo 为准 → 与 demo 一致；设计稿为准 → 与设计稿一致）；⑥ **「交付进度」已由需求提交人确认**（未投入开发 / 已投入开发 / 已上线），并据此核对正文：未投入开发 → 正文**不得**出现变动描述；已投入 / 已上线 → 正文**必须有**「原 → 现」+ §八 前后对照。⑦ **WMS 的「适用产品系列」已由需求提交人确认**（**必须问一次再定稿**，不许拿默认值直接定稿；他答「三个都适用」也要留一句确认记录）——**未确认不得定稿**。⑧ **PRD 内无源码探索路径 / 源码探索结果**（**必查 §四 关联文档 / 关联资源 / 关联章节**，也不许把它们塞进 §七 以外的正文；全文 grep `F:\Code_SVN` / `C:\` / `D:\` 应为 0，**有 = 必须先清理再定稿**）。⑨ **双视角已过、反问已清**（2026-11-23）：`prd-quality-review` 的**维度五 开发视角**与**维度六 测试视角**逐组有答案 ＋ **「上下文冲突与漏改核对」六面全过**（尤其**变更清单说改了、正文是否真改了**）＋ **「开发 / 测试反问清单」（开发 12 问 + 测试 8 问）逐条能在 PRD 里找到答案**——**有答不上的 = 先补正文，补不了进 §三 / §十一**。⑩ **用户说「提交SVN」时**：调 `pm_svn_commit` 预演 → 用户回「确认」→ 再 `confirm=true` 提交（**不自动提交**；见下方「SVN 提交」口径）。',
+            '6. **听到「定稿」= 触发固定动作序列（不必再说「审核 PRD」，2026-11-23 需求方确认）**：用户说定稿 / 可以定稿 / 定稿吧 / 出定稿版 时，自动按顺序执行——① 跑 `prd-quality-review` 六维（维度一~六 ＋ 「上下文冲突与漏改核对」 ＋ 「界面一致性核对（ASCII ↔ Demo）」 ＋ 「开发 12 问 / 测试 8 问反问清单」）② 跑 `pm_prd_check` 三段式 ③ 核「定稿前先补文档」①~⑨ ④ **写评审记录**（内部件）：`<版本/主题目录>\\_评审\\<PRD 文件名>-六维评审记录.md`（**`_评审/` 放在版本/主题目录层、与需求文件夹平级，不放进需求文件夹**；PRD 在需求文件夹内时 = PRD 所在目录的上一级）——含 日期 / PRD 版本 / **结论：通过 | 修改后通过 | 不通过** / 六维评分 / 冲突漏改核对 / **`## 界面一致性核对（ASCII ↔ Demo）`（五类核对行齐全，含 `- 界面一致性结论：通过`）** / **`## 六维机检清单`（53 项 ID 逐项结论 + 证据）** / 反问清单；**该文件是内部件：不登记进 PRD §四、不给开发、不进交付面**（对交付来说是无效文件，只作定稿凭据）⑤ 把评审结论 ＋ 前置核对结果贴给用户（通过 / 不通过逐项写清，不许只说已完成）⑤ 全部通过才把文档信息状态改「定稿」；任一不通过 → 不改状态，列问题 ＋ 建议（能改正文就改；不做的进 §三、以后做的进 §十一）。「定稿」不是一个字段赋值，是一套动作的一句话入口——先评审再改状态。原「定稿沉淀」：调 pm_prd_check 传 status="定稿" 取「可用记忆后端 + 沉淀清单」并当场执行：决策 / 被否方案 / 硬约束 / 术语指针 4 类，并织因果边；未装记忆插件时自动降级为仅术语表，不报错）。',
+            '   **定稿前先补文档**：① 产出物含 **demo（HTML 演示）** 时，把 demo 作为 **§四 关联资源** 写入 PRD（单列一张表：资源 | 版本 | 位置 | 用途/效力 | 关联点），并核对 **demo 版本号 == 文档信息「版本」**；② **UI 依据必须已由需求提交人明确**（**定稿必填**，三态单选：**demo 页为准（可直接生产） / UI 设计稿为准（demo 仅供理解） / 无界面变更**）——= UI 设计稿为准时把设计稿链接登记进 §四 关联资源表，**未明确不许定稿**；③ 同类页面共用 1 个 demo 模板页时，在 §七 写明 **demo 覆盖范围 + 逐页差异**；④ 相关需求 MD 写**路径与名称**、需求编号（禅道）写进**文档信息**；⑤ §九 验收里加一条 **UI 依据核对**用例（demo 为准 → 与 demo 一致；设计稿为准 → 与设计稿一致）；⑥ **「交付进度」已由需求提交人确认**（未投入开发 / 已投入开发 / 已上线），并据此核对正文：未投入开发 → 正文**不得**出现变动描述；已投入 / 已上线 → 正文**必须有**「原 → 现」+ §八 前后对照。⑦ **WMS 的「适用产品系列」已由需求提交人确认**（**必须问一次再定稿**，不许拿默认值直接定稿；他答「三个都适用」也要留一句确认记录）——**未确认不得定稿**。⑧ **PRD 内无源码探索路径 / 源码探索结果**（**必查 §四 关联文档 / 关联资源 / 关联章节**，也不许把它们塞进 §七 以外的正文；全文 grep `F:\Code_SVN` / `C:\` / `D:\` 应为 0，**有 = 必须先清理再定稿**）。⑨ **双视角已过、反问已清**（2026-11-23）：`prd-quality-review` 的**维度五 开发视角**与**维度六 测试视角**逐组有答案 ＋ **「上下文冲突与漏改核对」六面全过**（尤其**变更清单说改了、正文是否真改了**）＋ **「开发 / 测试反问清单」（开发 12 问 + 测试 8 问）逐条能在 PRD 里找到答案** ＋ **界面一致性核对（ASCII ↔ Demo）已过**（评审记录含该小节、五类核对行齐全、`- 界面一致性结论：通过`） ＋ **六维机检清单 53 项 ID 齐全且逐项有结论与证据 + PRD 机检通过**（章节 / 文档信息 / 体积 / 词表 / 提示语表 / 变更清单 / 叫法 / 跨文档；缺项 / ❌ / 缺证据 / 机检命中 = `pm_validate` 与 `pm_prd_check(status=定稿)` 阻断）——**有答不上的 = 先补正文，补不了进 §三 / §十一**。⑩ **用户说「提交SVN」时**：调 `pm_svn_commit` 预演 → 用户回「确认」→ 再 `confirm=true` 提交（**不自动提交**；见下方「SVN 提交」口径）。',
             '7. **开发确认项处理**（开发动工前 / 动工中提出「文档两处说法不一致」「某口径没写实」时走这五步）——**不许凭转述或章节号判断**：① **回原文核对**：用 grep 把开发引用的说法在**真实文件里**定位到行号，逐条判定矛盾是否真实存在（**以命中行号为准**，开发转述的章节号常与实际不符）；② **逐条给裁定**：每条给「**结论 ＋ 理由 ＋ 对实现的影响**」——能自己定的当场定（例：「立即生效」与「下次进入生效」不矛盾，拆成**存储层（保存即写入本机）/ 取值层**两个维度即可，进而判定**不需要**做页面中途刷新）；**涉及厂家能力 / 需求方取舍 / 兜底方案的不许替需求方拍**，列 A/B/C 选项请人选定；③ **落笔全部相关文档**：裁定要**本体 ＋ 所有姊妹文档同步**（同一口径各写一份必然分叉）；批量替换用**行首或短锚点**并**先数命中行数再替换**（如 `^| 单位克重 |` 会同时命中术语表与边界值行，先 count 再 replace，改完抽查是否误伤）；④ **输出可直接转发开发的回复**：逐条「**结论 → 实现要点 → 文档落点章节**」；⑤ **归档留痕**：写入**主题目录内的归档件** `_归档-<主题>\TASK<号>-<主题>-回复.md`（PRD_SVN 需求）或 `<工作区>\_归档-<模块>\TASK<号>-<主题>-回复.md`（工作区项目）（**内部件、不进交付面**），含**裁定与落点对照表 ＋ 需求方确认项 ＋ 变更记录**。',
             '   **每轮改动必须报数**：命中 N 处 / 未命中清单 / 各文件行数 / 状态（草稿·定稿）与编码（LF、无 BOM）／临时文件残留 0；**未命中非空 = 锚点已变，必须重新定位后再改**，不许当作"改完了"。',
             '8. **基线后变更（既有 PRD 的信息变更）**：PRD **首次交付开发 = 首次基线**——基线**之前**每轮调整**不记流水**（§十 写「无」）；基线**之后**任何信息变更，三件必须同时做：① **改原 PRD 本体**（就地更新，正文只写当前有效结论）② **文档信息**：修订日期更新 ＋「说明」列写**本次变更摘要**，多平台**姊妹文档逐份同步**；**版本号按「是否已上线」判**——**上线前（含研发中、含定稿）沿用同一版本号**，**已上线后**的既有功能变更才递增（修口径 → 末位 +1；加范围 → 次位 +1）；**每次改写前先问需求提交人「本次版本号是否增加」**，不擅自决定；③ **§十 只留一行指针**（**真源 = 需求文件夹内的变更清单**）：**PRD_SVN 的需求** → `| <版本> | <修订日期> | 变更清单：<需求文件夹>\\<PRD 文件名去扩展名>-变更点清单.md §<相关章节> |`（与 PRD 同夹，开发进需求文件夹即可读）；**工作区项目** → `| <版本> | <修订日期> | 变更清单：<需求文件夹>\\PRD-<功能名>-v<版本>-变更清单.md §<相关章节> |`。**流水写进变更清单文档，不在 PRD 里**；**存量不迁移**：已落在 `WMS8.7\\docs\\changes\\` 的（如 12248）与已在用的主题目录置顶件 `0.<主题>-变更点清单.md`，指针仍指原处，**PRD 内不再写流水**；凡原先写「回写 §十 变更记录」的地方一律改指该文档。',
             '**SVN 提交（2026-12-07 需求方定）**：用户说「提交SVN」→ 调 `pm_svn_commit`（**默认预演，只列清单**）→ 用户回「确认」→ 再调 `pm_svn_commit(confirm=true)` 提交；**定稿动作末尾只提醒一句「如需提交 SVN 请说一声」，不自动提交**；范围 = 当前需求文件夹白名单（PRD / 原型 / 分片 / 变更清单）+ 工作副本内已修改的索引表；**冲突 / 锁定 / 认证失败立即停止**；路径不写死（从当前文档向上找 `.svn`）；**一次「提交SVN」只预演，不直接提**；**首次提交（文件未提交过 SVN：`?` / `A`，且无已版本化文件改动、无索引表改动）不需要 `summary`，工具自动生成简短提交消息并直接提交；再次提交（含已版本化文件的修改/删除/替换）才必须 `summary`（含 § 与「同步」说明）**；**再次提交时提交消息必须言之有物（硬要求）**：助手必须按本次会话实际改动写 `summary`——**1–N 条「改了什么」**，**没有 summary 工具拒绝提交**；**summary 硬校验**：必须含 **§ 章节引用** 与 **「同步」说明**（改了口径写明同步了哪些章节/文档；新建需求写「同步：无」），否则拒绝；**写法照需求变更清单**：每条 = ①一句话结论/新规则 ②落点（§x 第 y 行 / 页面 / 文件）③同步了哪些章节/文档 ④必要的边界、例外、待确认项（如「执行中能否退回未开始由开发按现状确认」）；预演里的「改动定位」给出 § 与行范围，供你写准；工具自动 diff 摘要只在预演里供核对，**不写进最终日志**；不许只写「修改提交」这种笼统消息。',
             '写作 PRD 前先用 pm_glossary_get 读取既有术语，引用一致的术语定义。',
             '设计页面 / 画 demo **之前**先用 `pm_ui_precedent` 查先例（本机 demo 原型库 + 工作区 PRD 台账 + 记忆后端）：命中就**对齐**并在回复里写明对齐对象（需求号 / 页面名 / demo 路径），未命中才按第一性原理新设计并说明理由；设计遵循 `ui-design-first-principles` 技能（**认知正确 > 一致性 > 新形态**），画 demo 时用 `brief` 参数把设计要求与对齐先例写进 demo 目录。**改造既有页面（用户说「项目里已有这个页面 / 在这个页面上改」）**：不许凭空画新 demo——**先取底本**（① 用户给的截图 / 旧 demo → ② 项目源码里的该页面：WMS Web `Backend\WLTWMSAdmin\src\views\…`、手机版 / APP `AndroidApp\…\res\layout\…` → ③ 都没有就**问用户要截图或路径**）；**未改部分照原样、只画改动**；改动清单写 `brief` 与《说明.md》（**不在画面里加「新增/修改」标记**）；回复里写明底本来源。拿不到底本仍按新设计画的，必须写「未拿到现有页面，以下为新设计，请确认」。',
-            '**demo 画面纯净度（描述类内容一律出画面）**：demo 页**只画功能本体**——判据：**把这段文字删掉，界面会少一个可操作 / 可判定的功能吗**？**不会 = 描述类内容，出画面**（口径说明 / 字段解释 / 计算口径 / 数据来源 / 覆盖范围 / 「演示示例数据」这类标注）；**会 = 功能本体，留画面**（标题栏 / 查询条件 / 按钮 / 表格列 / **产品要求界面显示的提示语·空状态·公告**，须能在 PRD §七 找到出处）。**原因**：AI 参考 demo 实现时**只认画面**，画进去的说明会被当成「界面上要有这一块」照做。**落点**：描述类内容写进 demo 目录的 **《说明.md》**（人读）＋ 就地解释用 **HTML 注释**（源码级、截图不可见），`NOTICE.md` 只留指针；**口径真源仍是 PRD**。**画面内不得出现说明块 / 注解框 / 图例 / 脚注这类非交互容器**。',
+            '**demo 画面纯净度（描述类内容一律出画面）**：demo 页**只画功能本体**——判据：**把这段文字删掉，界面会少一个可操作 / 可判定的功能吗**？**不会 = 描述类内容，出画面**（口径说明 / 字段解释 / 计算口径 / 数据来源 / 覆盖范围 / 「演示示例数据」这类标注）；**会 = 功能本体，留画面**（标题栏 / 查询条件 / 按钮 / 表格列 / **产品要求界面显示的提示语·空状态·公告**，须能在 PRD §七 找到出处）。**原因**：AI 参考 demo 实现时**只认画面**，画进去的说明会被当成「界面上要有这一块」照做。**落点**：描述类内容写进 demo 目录的 **《说明.md》**（人读）＋ 就地解释用 **HTML 注释**（源码级、截图不可见），`NOTICE.md` 只留指针；**口径真源仍是 PRD**。**画面内不得出现说明块 / 注解框 / 图例 / 脚注这类非交互容器**。**写完 demo 必须做「界面一致性核对（ASCII ↔ Demo）」**（区块/布局、字段、按钮、提示语/文案、顺序/位置，两侧带证据）→ 差异按 UI 依据改正，结论写进六维评审记录 `## 界面一致性核对（ASCII ↔ Demo）` 并给 `- 界面一致性结论：通过`；缺节 / 缺项 / 非通过 = 工具阻断定稿。',
             '**权限 / 菜单配套表同步（WMS 产品线 · 硬阻断）**：本次需求**新增或调整了权限点 / 菜单**时，**按端**读并改对应配套表——**先读索引表**（WMS = `F:\\PRD_SVN\\trunk\\2.WMS\\WMS PRD文档索引.md`；**不许凭记忆里的文件名去找**，文件名/目录会被改动），再按表里「新增一行要填什么」同步：① **APP 端权限** → 《物联通WMS-APP权限名称多语言对照表》（表内 `WMS权限配置表\\` 目录）：**平台 | 模块 | 权限ID | 加入版本 | 商贸版/生产版/平台版支持 | 权限中文 | 英文 | 印尼语 | 葡 | 日 | 韩 | 西 | 越 | 泰 | 繁体中文**（**11 种语言全填**）；② **Web 端菜单/权限** → 《WMS WEB端菜单总表》：**顺序 | 一级 | 二级 | 三级菜单 | 适用产品版本 | 原菜单名称 | 变更类型**。**判据**：Web **菜单名 == 权限名**（一一对应）、层级与「适用产品版本（=本次需求版本号）」写全；APP **中文名与 Web 端一致**、**「加入版本」= 本次需求版本号**；**两端都有 → 两处都改**（只改一端 = 漏项）；仅改文案/口径时**不动**这两张表；同步后到变更清单文档（需求文件夹内）**记一条**（改了哪张表、哪一行/哪些字段）。**索引表本身只读**（只有增删文档才改）。**未同步 = PRD 不得定稿**（`pm_prd_check` 判据）。**产品线分支**：本条是 **WMS**；**【物联通手机版】的配套索引待需求方给路径后补**（在此之前手机版需求先问需求方要表）。',
             '**叫法统一（开发反馈的评审必查项）**：**同一个东西、在同一个场合，只能有一个名字；界面/列名/字段名/按钮/菜单/权限名还必须等于系统里的真名**。四条判据：① **一物一名**——同一对象 / 字段 / 动作在**全文 ＋ 全部姊妹文档**只用一个名称，同义混用（订单·单据·源单 / 商品·货品·物料 / 货位·库位·储位 / 经手人·操作员·作业人）**必须修改**；② **一词一义**——同一个词指两个对象（如「数量」既指单据数量又指备货数量）**必须拆开命名**（X 数量 / Y 数量）；③ **与系统真实名对齐**——列名 / 字段名 / 菜单名 / 权限名 / 单据名以《WMS WEB端菜单总表》、APP 权限表、既有报表列名为准（**可到 `2.WMS\WMS PRD文档索引.md` 找对应真源**），**不得自造叫法**；④ 自造 / 业务特有名词**首次出现即落 §五 术语表**（含定义与出处）。**标准名 / 禁用同义对照表**见 `2.WMS\WMS常备知识文档\WMS术语标准名与禁用同义对照表（草稿-待审）.md`（**草稿期只作参考、不阻断**；需求方审过才作判据）。**检查方法（可执行）**：抽取全文实体名词 → 同义归并、每个实体定一个标准名 → 用标准名与其同义候选**在全文 grep**，**同义候选非 0 命中 = 带行号回原文改** → 姊妹文档用同一套标准名。',
             '**提示语必须写全（开发反馈的评审必查项）**：**出现「要有提示 / 给出提示 / 提示失败 / 友好提示 / 提示具体原因 / 待补 / TBD / 由开发定」这类占位写法 = 违规**（那是待办，不是需求）；每条提示语必须给齐 **五项**：① **触发时机**（什么条件下弹）② **形式**（toast / 轻提示 / 弹窗 / 页内横幅）③ **完整文案原文**（含标点与变量占位，如 `{商品名称}` / `{N}`）④ **消失时长或关闭方式** ⑤ **编号**（本文档若用编号体系，如 M01 / A01 / W08）。**唯一例外**：系统级通用提示（网络异常 / 无权限 / 超时）可「**沿用《文档名》的 M03**」——**必须写出处（文档名 + 编号）**，不能只写「沿用既有提示」。**判据一句话**：**把「提示」二字和编号去掉，剩下的必须是能直接照抄进代码的句子**。**未写 = PRD 不得定稿**。',
@@ -1999,7 +2434,7 @@ export function apply(ctx: Context, config: Config): void {
     // ── 3. pm_prd_check：PRD 矛盾自检清单 ────────────────────────────────────
     ctx.effect(() => ctx.tools.register(defineTool({
         name: 'pm_prd_check',
-        description: 'PRD 自检：三段式——信息完整性 11 项（传 covered 自动判定）+ 章节齐备性（文档信息+十一章）+ 前后矛盾核查；传 prdPath 时核对「决策台账（交付版）」已定条目的 PRD § 落点（缺章节 = 阻断）。**定稿硬闸门**：传 status=定稿 时**必须同时传 prdPath**，工具校验 `_评审/<PRD文件名>-六维评审记录.md` 是否存在（`_评审/` 在版本/主题目录层；PRD 在需求文件夹内时到上一级找）且结论为「通过 / 修改后通过」——缺 prdPath / 缺记录 / 结论不通过 / 缺「六维」字样 = 阻断定稿',
+        description: 'PRD 自检：三段式——信息完整性 11 项（传 covered 自动判定）+ 章节齐备性（文档信息+十一章）+ 前后矛盾核查；传 prdPath 时核对「决策台账（交付版）」已定条目的 PRD § 落点（缺章节 = 阻断）。**定稿硬闸门**：传 status=定稿 时**必须同时传 prdPath**，工具校验 `_评审/<PRD文件名>-六维评审记录.md` 是否存在（`_评审/` 在版本/主题目录层；PRD 在需求文件夹内时到上一级找）、结论为「通过 / 修改后通过」、含「六维」字样，且含 `## 界面一致性核对（ASCII ↔ Demo）` 小节（五类核对行齐全）与 `- 界面一致性结论：通过`、含 `## 六维机检清单` 小节（53 个固定 ID 逐项结论 + 证据），并直接读 PRD 做机检（章节 / 文档信息 / 体积 / 词表 / 提示语表 / 变更清单 / 叫法 / 跨文档）——缺 prdPath / 缺记录 / 结论不通过 / 缺「六维」/ 机检清单缺项·❌·缺证据 / 缺界面一致性核对或结论非通过 / PRD 机检不通过 = 阻断定稿',
         parameters: {
             prdSummary: { type: 'string', required: true, description: 'PRD 关键内容（术语、数字、范围声明）' },
             covered: { type: 'string', description: '已覆盖的交付项，逗号分隔；支持编号(1-11 或 ①-⑪)、区间(1-5)或关键词(权限/提示语/验收)；留空只出清单不判定' },
@@ -2216,21 +2651,48 @@ export function apply(ctx: Context, config: Config): void {
                 else if (!recFile) recDetail = '缺文件 `' + wantRec + '`（该目录下也没有任何 *-六维评审记录.md）';
                 else {
                     const body = (() => { try { return readFileSync(recFile, 'utf8'); } catch { return ''; } })();
-                    const hasVerdict = /结论\s*[：:]\s*(通过|修改后通过|不通过)/.test(body);
-                    const pass = /结论\s*[：:]\s*(通过|修改后通过)/.test(body);
-                    const hasSix = /六维/.test(body);
-                    recOk = hasVerdict && pass && hasSix;
-                    recDetail = recOk ? '✅ ' + recFile.split(/[\\/]/).pop() + '（结论通过 ＋ 含六维；评审目录 `' + recDir + '`' + (recDir === recDirs[1] ? '，位于需求文件夹的上一级' : '') + '）'
-                        : '文件在但内容不合规：' + (!hasVerdict ? '缺「结论：通过 / 修改后通过 / 不通过」' : !pass ? '结论为「不通过」' : '缺「六维」字样') + '（' + recFile.split(/[\\/]/).pop() + '）';
+                    const ev = pmRecordEval(body);
+                    recOk = ev.ok;
+                    recDetail = recOk ? '✅ ' + recFile.split(/[\\/]/).pop() + '（结论通过 ＋ 含六维 ＋ 机检清单 ' + PM_CHECK_ITEMS.length + ' 项 ＋ 界面一致性核对；评审目录 `' + recDir + '`' + (recDir === recDirs[1] ? '，位于需求文件夹的上一级' : '') + '）'
+                        : '文件在但内容不合规：' + ev.parts.join('；') + '（' + recFile.split(/[\\/]/).pop() + '）';
                 }
                 lines.push('### 第四段之前 · 定稿闸门（六维评审记录）');
                 lines.push('');
                 lines.push(recOk ? '- ✅ ' + recDetail : '⛔ **定稿阻断**：' + recDetail);
-                lines.push('> 记录是**内部件**：`_评审/` 目录（**放在版本/主题目录层、与需求文件夹平级，不放进需求文件夹**；PRD 在需求文件夹内时到上一级找）、**不登记进 PRD §四、不给开发、不进交付面**（对交付来说是无效文件，只作定稿凭据）。格式：`# <PRD名> 六维评审记录` + `- 日期` + `- PRD 版本` + `- 结论：通过 | 修改后通过 | 不通过` + `- 六维评分` + `- 冲突漏改核对` + `- 反问清单`。');
+                lines.push('> 记录是**内部件**：`_评审/` 目录（**放在版本/主题目录层、与需求文件夹平级，不放进需求文件夹**；PRD 在需求文件夹内时到上一级找）、**不登记进 PRD §四、不给开发、不进交付面**（对交付来说是无效文件，只作定稿凭据）。格式：`# <PRD名> 六维评审记录` + `- 日期` + `- PRD 版本` + `- 结论：通过 | 修改后通过 | 不通过` + `- 六维评分` + `- 冲突漏改核对` + `## 界面一致性核对（ASCII ↔ Demo）`（五类核对行 ＋ `- 界面一致性结论：通过`） + `## 六维机检清单`（' + PM_CHECK_ITEMS.length + ' 项 ID 逐项结论 + 证据） + `- 反问清单`。');
                 lines.push('');
-                if (!recOk) lines.push('> **状态不得改为「定稿」**：先跑 `prd-quality-review` 六维并把结论写进记录文件，通过后重跑本工具。');
+                const hardFinal = prdPathRaw ? pmPrdHardCheck(resolve(prdPathRaw), prdRoot) : null;
+                if (hardFinal) {
+                    lines.push('### PRD 机检（可自动复验项）');
+                    lines.push('');
+                    if (hardFinal.ok) lines.push('- ✅ 机检通过（章节 / 文档信息 / 体积 / 词表 / 提示语表 / 变更清单 / 叫法 / 跨文档）');
+                    else {
+                        lines.push('⛔ **定稿阻断 · PRD 机检未通过**：');
+                        for (const x of hardFinal.issues) lines.push('- ' + x);
+                    }
+                    if (hardFinal.warnings.length) {
+                        lines.push('- ⚠️ **以下为提示（不阻断，请人工确认）**：');
+                        for (const x of hardFinal.warnings) lines.push('  - ' + x);
+                    }
+                    lines.push('');
+                }
+                if (!recOk || (hardFinal && !hardFinal.ok)) lines.push('> **状态不得改为「定稿」**：先跑 `prd-quality-review` 六维、修完机检问题并写进记录文件，通过后重跑本工具。');
                 lines.push('');
                 lines.push(renderMemoryPlan(ctx));
+            } else if (String(args.prdPath || '').trim()) {
+                const hardDraft = pmPrdHardCheck(resolve(String(args.prdPath).trim()), prdRoot);
+                lines.push('### PRD 机检（可自动复验项 · 预检）');
+                lines.push('');
+                if (hardDraft.ok) lines.push('- ✅ 机检通过（章节 / 文档信息 / 体积 / 词表 / 提示语表 / 变更清单 / 叫法 / 跨文档）');
+                else {
+                    lines.push('⛔ **机检未通过（定稿会被阻断，请先修）**：');
+                    for (const x of hardDraft.issues) lines.push('- ' + x);
+                }
+                if (hardDraft.warnings.length) {
+                    lines.push('- ⚠️ **以下为提示（不阻断，请人工确认）**：');
+                    for (const x of hardDraft.warnings) lines.push('  - ' + x);
+                }
+                lines.push('');
             }
             return lines.join('\n');
         },
@@ -2888,7 +3350,7 @@ export function apply(ctx: Context, config: Config): void {
     // ── 10.4 pm_validate：校验并生成可定稿资格（不改状态、不冻结、不沉淀）──────
     ctx.effect(() => ctx.tools.register(defineTool({
         name: 'pm_validate',
-        description: '校验当前 PRD：检查六维评审记录（结论通过 + 含六维），记录 PRD / 评审记录哈希并生成 runId。**不改状态、不冻结、不触发定稿沉淀**；可反复调用；内容改了要重新校验。',
+        description: '校验当前 PRD：检查六维评审记录（结论通过 + 含六维 + 日期/PRD版本/六维评分 + 含 `## 界面一致性核对（ASCII ↔ Demo）` 小节且 `- 界面一致性结论：通过` + 含 `## 六维机检清单` 53 项 ID 逐项结论与证据），并直接读 PRD 做机检（章节 / 文档信息 / 体积 / 词表 / 提示语表 / 变更清单 / 叫法 / 跨文档）；记录 PRD / 评审记录哈希并生成 runId。**不改状态、不冻结、不触发定稿沉淀**；可反复调用；内容改了要重新校验。',
         parameters: {
             prdPath: { type: 'string', required: true, description: 'PRD 文件的绝对或相对路径' },
         },
@@ -2903,6 +3365,8 @@ export function apply(ctx: Context, config: Config): void {
             if (!existsSync(abs)) return `## pm_validate（未通过）\n\n⛔ 找不到 PRD：${abs}`;
             const rv = pmReviewInfo(abs);
             if (!rv.ok) return `## pm_validate（未通过）\n\n⛔ 校验未通过：${rv.detail}。先跑 \`prd-quality-review\` 并把结论写进 \`_评审/<PRD名>-六维评审记录.md\`，再重试。`;
+            const hard = pmPrdHardCheck(abs, prdRoot);
+            if (!hard.ok) return `## pm_validate（未通过）\n\n⛔ PRD 机检未通过：\n\n` + hard.issues.map((x) => '- ' + x).join('\n') + `\n\n修完后重跑 \`pm_validate\`。`;
             const prdHash = pmFileHash(abs);
             const reviewHash = pmFileHash(rv.file);
             const runId = 'val-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
